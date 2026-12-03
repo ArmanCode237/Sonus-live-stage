@@ -354,6 +354,8 @@ void BankLoader::setNpnoCacheDirectory(const std::filesystem::path& dir){
     if(!dir.empty()){std::lock_guard<std::mutex> guard(npnoCacheDirMutex);activeNpnoCacheDir=dir;}
 }
 
+std::filesystem::path BankLoader::npnoCachePath(const std::string& source){return cachePathFor(source);}
+
 bool BankLoader::hasNpnoCache(const std::string& source){
     uint64_t size=0;int64_t stamp=0;
     if(!cacheStamp(source,size,stamp))return false;

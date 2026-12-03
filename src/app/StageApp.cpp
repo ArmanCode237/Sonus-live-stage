@@ -2,6 +2,8 @@
 #include "dsp/Mt32Engine.h"
 #include "app/StageApp.h"
 #include <random>
+#include <algorithm>
+#include <functional>
 #include "loaders/DecodedSampleCache.h"
 #include <chrono>
 #include <cstdlib>
@@ -489,6 +491,70 @@ json StageApp::libraryProgressJson(){
     return json{{"running",state.running},{"cancelled",state.cancelled},
         {"total",state.total},{"done",state.done},{"failed",state.failed},
         {"skipped",state.skipped},{"current",state.current},{"lastError",state.error}};
+}
+
+// ---------------------------------------------------- v36 PCM cache storage
+
+namespace {
+std::string lowerExt(const fs::path& p){
+    auto e=p.extension().string();
+    std::transform(e.begin(),e.end(),e.begin(),[](unsigned char c){return char(std::tolower(c));});
+    return e;
+}
+// Formats with a disk cache. SF2 is read directly (memory-mapped) since v35.
+bool cacheableSample(const fs::path& p){
+    const auto e=lowerExt(p);
+    return e==".npno"||e==".nsp"||e==".nsmp"||e==".nsmp3"||e==".nsmp4"||e==".sfz";
+}
+}
+
+std::vector<std::string> StageApp::cacheSourcesInUse(bool fresh){
+    std::vector<std::string> out;std::set<std::string> seen;
+    auto add=[&](const fs::path& p){
+        if(p.empty()||!cacheableSample(p))return;
+        std::error_code ec;
+        if(!fs::is_regular_file(p,ec)||ec)return;
+        const auto key=canonicalSamplePath(p.string());
+        if(!key.empty()&&seen.insert(key).second)out.push_back(key);
+    };
+    if(fresh){for(const auto& e:registeredEntries(true))add(e.path);}
+    else for(const auto& e:libraryIndexItems(false))if(e.is_object())add(e.value("path",std::string{}));
+    json programs,sounds;std::vector<std::string> loaded;
+    {std::lock_guard<std::mutex> lock(dataMutex);
+     programs=userPrograms;sounds=soundLibrary;
+     for(int i=0;i<PIANO_LAYER_COUNT;++i)if(auto inst=engine.getLayerInstrument(i))loaded.push_back(inst->sourcePath);}
+    const json performances=readPianoPerformances();
+    // Any string that names a cacheable sample, wherever the program format keeps it
+    // (layer sources, Sound patches, legacy fields). Saved paths from another computer or
+    // a moved folder resolve exactly like a program recall does.
+    std::function<void(const json&)> walk=[&](const json& j){
+        if(j.is_string()){
+            const auto& s=j.get_ref<const std::string&>();
+            if(s.size()<1024&&cacheableSample(fs::path(s)))add(resolveSavedSamplePath(fs::path(s)));
+        }else if(j.is_structured())for(const auto& v:j)walk(v);
+    };
+    walk(programs);walk(sounds);walk(performances);
+    for(const auto& p:loaded)add(fs::path(p));
+    return out;
+}
+
+std::set<std::string> StageApp::cacheFileNames(const std::vector<std::string>& sources){
+    std::set<std::string> names;
+    for(const auto& s:sources){
+        const auto e=lowerExt(s);
+        if(e==".npno"||e==".nsp")names.insert(BankLoader::npnoCachePath(s).filename().string());
+        else if(DecodedSampleCache::supports(s))names.insert(DecodedSampleCache::cachePath(s,-1).filename().string());
+    }
+    return names;
+}
+
+json StageApp::cacheUsageJson(const DecodedSampleCache::Usage& u){
+    return json{{"dir",DecodedSampleCache::directory().string()},
+        {"files",u.files},{"bytes",u.bytes},{"usedFiles",u.usedFiles},{"usedBytes",u.usedBytes},
+        {"unusedFiles",u.unusedFiles},{"unusedBytes",u.unusedBytes},
+        {"tempFiles",u.tempFiles},{"tempBytes",u.tempBytes},
+        {"removedFiles",u.removedFiles},{"removedBytes",u.removedBytes},{"busyFiles",u.busyFiles},
+        {"freeBytes",u.freeBytes}};
 }
 
 // ------------------------------------------------- programs / control maps

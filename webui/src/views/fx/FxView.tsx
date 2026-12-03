@@ -1,16 +1,16 @@
 // Effects: four studio racks (EQ + five insert slots + per-channel sends) and
-// the module effect chains (master, synth bus, organ bus).
+// the module bus chains (synth bus, organ bus).
 import { useMemo, useState } from 'react';
 import {
   FIELD_ENABLED, FIELD_TYPE, FIELD_VERSION, SHIMMER_ATMOSPHERE_VERSION, SHIMMER_FREEZE_PARAM, isShimmer, STUDIO_CHANNELS, STUDIO_EQ_BANDS, STUDIO_RACKS, STUDIO_SLOTS, STUDIO_TYPES,
   optionIndex, optionValue, slotControls, slotField, slotOptions, slotValueText, type StudioRack, type StudioSlot,
 } from '../../data/studio';
-import { NOTE_DIVISIONS, REVERB_TYPES, SHIMMER_COLOR_MODES, SHIMMER_PITCH_MODES, SHIMMER_SPATIAL_MODES } from '../../data/constants';
+import { REVERB_TYPES } from '../../data/constants';
 import { makeSpec, type ParamSpec } from '../../params/spec';
 import { useEngine, useParam } from '../../store/hooks';
 import { studioCommand, studioSet, useStudioValue } from '../../store/studio';
 import { KnobView, ParamKnob } from '../../ui/Knob';
-import { Btn, Panel, ParamSegmented, ParamSelect, ParamToggle, Row, Segmented, Select } from '../../ui/controls';
+import { Btn, Panel, ParamSegmented, Row, Segmented, Select } from '../../ui/controls';
 import { Link, useSearchParams } from 'react-router-dom';
 import { EqScreen } from '../../ui/EqScreen';
 import { FxEmblem } from '../../ui/FxEmblem';
@@ -101,9 +101,10 @@ function RackEq({ rack, cfg }: { rack: number; cfg: StudioRack }) {
 }
 
 /** Shimmer Atmosphere v5 starting point: every voice / tank control set to a musical,
- *  ambient default (≈11 s decay, +12 st with a quiet +7 st, 184 ms grains), FREEZE released. */
+ *  ambient default (≈11 s decay, +12 st with a quiet +7 st, 184 ms grains, slow ±0.6 ms
+ *  modulation, WET 60 % ≈ the dry level), FREEZE released. */
 const SHIMMER_START: readonly [param: number, value: number][] = [
-  [7, 0.70], [2, 0.55], [4, 0.8], [1, 0.45], [6, 0.75], [12, (2 + 0.01) / 5],
+  [0, 0.6], [7, 0.70], [2, 0.55], [4, 0.8], [1, 0.45], [6, 0.75], [10, 0.2], [11, 0.35], [12, (2 + 0.01) / 5],
   [16, (7 + 24) / 48], [17, 0.30], [20, 0.80], [18, 0.85], [19, 0.5], [21, 0.5], [22, 0.65],
   [SHIMMER_FREEZE_PARAM, 0],
 ];
@@ -232,45 +233,8 @@ export function RackView({ rack }: { rack: number }) {
 }
 
 // ---------------------------------------------------------------- module FX
-function MasterFx() {
-  const reverbType = useEngine(s => Math.round(Number(s?.params?.reverbType ?? 0)));
-  return (
-    <div className="fx-grid">
-      <Panel title="CHORUS" power={{ id: 'chorusEnabled', label: 'Chorus' }}>
-        <div className="knobs"><ParamKnob id="chorusRate" label="RATE" size="sm" /><ParamKnob id="chorusDepth" label="DEPTH" size="sm" /><ParamKnob id="chorusMix" label="MIX" size="sm" />
-          <ParamKnob id="chorusWidth" label="WIDTH" size="sm" /><ParamKnob id="chorusFeedback" label="FDBK" size="sm" /><ParamKnob id="chorusTone" label="TONE" size="sm" />
-          <ParamKnob id="chorusDelay" label="DELAY" size="sm" /><ParamKnob id="chorusVoices" label="VOICES" size="sm" /></div>
-      </Panel>
-      <Panel title="PHASER" power={{ id: 'phaserEnabled', label: 'Phaser' }}>
-        <div className="knobs"><ParamKnob id="phaserRate" label="RATE" size="sm" /><ParamKnob id="phaserDepth" label="DEPTH" size="sm" /><ParamKnob id="phaserFeedback" label="FDBK" size="sm" /><ParamKnob id="phaserMix" label="MIX" size="sm" /></div>
-      </Panel>
-      <Panel title="FLANGER" power={{ id: 'flangerEnabled', label: 'Flanger' }}>
-        <div className="knobs"><ParamKnob id="flangerRate" label="RATE" size="sm" /><ParamKnob id="flangerDepth" label="DEPTH" size="sm" /><ParamKnob id="flangerFeedback" label="FDBK" size="sm" /><ParamKnob id="flangerMix" label="MIX" size="sm" /></div>
-      </Panel>
-      <Panel title="TREMOLO" power={{ id: 'tremoloEnabled', label: 'Tremolo' }}>
-        <div className="knobs"><ParamKnob id="tremoloRate" label="RATE" size="sm" /><ParamKnob id="tremoloDepth" label="DEPTH" size="sm" /></div>
-      </Panel>
-      <Panel title="DELAY" power={{ id: 'delayEnabled', label: 'Delay' }}>
-        <Row wrap><ParamToggle id="delayPingPong" label="PING-PONG" small /><ParamToggle id="delayTempoSync" label="SYNC" small /><ParamSelect id="delayDivision" label="NOTA" options={NOTE_DIVISIONS} /></Row>
-        <div className="knobs"><ParamKnob id="delayTimeMs" label="TIME" size="sm" /><ParamKnob id="delayFeedback" label="FDBK" size="sm" /><ParamKnob id="delayDamping" label="DAMP" size="sm" /><ParamKnob id="delayMix" label="MIX" size="sm" /></div>
-      </Panel>
-      <Panel title="REVERB" power={{ id: 'reverbEnabled', label: 'Reverb' }} className="fx-reverb">
-        <ParamSegmented id="reverbType" label="Tipo de reverb" options={REVERB_TYPES} />
-        <div className="knobs"><ParamKnob id="reverbMix" label="MIX" size="sm" /><ParamKnob id="reverbSize" label="SIZE" size="sm" /><ParamKnob id="reverbDamping" label="DAMP" size="sm" /><ParamKnob id="reverbPreDelayMs" label="PRE-DLY" size="sm" />
-          {reverbType === 3 && <><ParamKnob id="reverbShimmer" label="SHIMMER" size="sm" /><ParamKnob id="shimmerShiftSt" label="SHIFT" size="sm" /><ParamKnob id="shimmerFeedback" label="FDBK" size="sm" />
-            <ParamKnob id="shimmerDiffusion" label="DIFFUSE" size="sm" /><ParamKnob id="shimmerLowCutHz" label="LO CUT" size="sm" /><ParamKnob id="shimmerHighCutHz" label="HI CUT" size="sm" />
-            <ParamKnob id="shimmerModRateHz" label="MOD RATE" size="sm" /><ParamKnob id="shimmerModDepth" label="MOD DEPTH" size="sm" /></>}
-        </div>
-        {reverbType === 3 && <Row wrap><ParamSelect id="shimmerPitchMode" label="PITCH" options={SHIMMER_PITCH_MODES} /><ParamSelect id="shimmerReverbMode" label="STEREO" options={SHIMMER_SPATIAL_MODES} /><ParamSelect id="shimmerColorMode" label="COLOR" options={SHIMMER_COLOR_MODES} /></Row>}
-      </Panel>
-      <Panel title="MASTER COLOR">
-        <Row wrap><ParamToggle id="masterDriveOn" label="DRIVE" small /><ParamToggle id="masterAutoPanOn" label="AUTO-PAN" small /></Row>
-        <div className="knobs"><ParamKnob id="masterDriveAmount" label="DRIVE" size="sm" /><ParamKnob id="masterAutoPanRate" label="PAN RATE" size="sm" /><ParamKnob id="masterAutoPanDepth" label="PAN DEPTH" size="sm" /></div>
-      </Panel>
-    </div>
-  );
-}
-
+// The legacy MASTER chain (chorus / delay / reverb / colour) was retired in Studio 7.3:
+// the MASTER RACK replaces it. Only the SYNTH and ORGAN bus chains remain (v36: processed).
 const MODULE_FX_GROUPS: [string, string, [string, string][]][] = [
   ['CHORUS', 'ChorusOn', [['ChorusRate', 'RATE'], ['ChorusDepth', 'DEPTH'], ['ChorusMix', 'MIX']]],
   ['PHASER', 'PhaserOn', [['PhaserRate', 'RATE'], ['PhaserDepth', 'DEPTH'], ['PhaserFeedback', 'FDBK'], ['PhaserMix', 'MIX']]],
@@ -294,8 +258,8 @@ export function ModuleFx({ module }: { module: 'synth' | 'organ' }) {
       ))}
       <Panel title="SENDS">
         {module === 'synth'
-          ? Array.from({ length: 3 }, (_, l) => (
-            <div key={l} className="knobs"><span className="eq-band__name">LAYER {'ABC'[l]}</span>
+          ? Array.from({ length: 4 }, (_, l) => (
+            <div key={l} className="knobs"><span className="eq-band__name">LAYER {'ABCD'[l]}</span>
               <ParamKnob id={`synthSend${l}Mod`} label="MOD" size="sm" /><ParamKnob id={`synthSend${l}Delay`} label="DELAY" size="sm" /><ParamKnob id={`synthSend${l}Reverb`} label="REVERB" size="sm" /></div>))
           : <div className="knobs"><ParamKnob id="organSendMod" label="MOD" size="sm" /><ParamKnob id="organSendDelay" label="DELAY" size="sm" /><ParamKnob id="organSendReverb" label="REVERB" size="sm" /></div>}
       </Panel>
@@ -307,8 +271,9 @@ function ModuleFxView() {
   const [tab, setTab] = useState(0);
   return (
     <div className="module-fx">
-      <Segmented label="Cadena de efectos" options={['MASTER', 'SYNTH BUS', 'ORGAN BUS']} value={tab} onChange={setTab} />
-      {tab === 0 && <MasterFx />}{tab === 1 && <ModuleFx module="synth" />}{tab === 2 && <ModuleFx module="organ" />}
+      <Segmented label="Cadena de efectos" options={['SYNTH BUS', 'ORGAN BUS']} value={tab} onChange={setTab} />
+      {tab === 0 ? <ModuleFx module="synth" /> : <ModuleFx module="organ" />}
+      <p className="hint">Los efectos globales están en MASTER RACK.</p>
     </div>
   );
 }

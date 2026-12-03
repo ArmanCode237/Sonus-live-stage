@@ -359,7 +359,7 @@ SynthPresetParams deserializeParams(const json& j, const SynthPresetParams& fall
         p.organFxSends.reverb=std::clamp(f.value("reverb",p.organFxSends.reverb),0.f,1.f);
     }
     if(j.contains("synthFxSends")&&j["synthFxSends"].is_array())
-        for(size_t i=0;i<std::min<size_t>(3,j["synthFxSends"].size());i++){
+        for(size_t i=0;i<std::min<size_t>(SYNTH_LAYER_COUNT,j["synthFxSends"].size());i++){
             const auto& f=j["synthFxSends"][i];if(!f.is_object())continue;
             p.synthFxSends[i].modulation=std::clamp(f.value("modulation",p.synthFxSends[i].modulation),0.f,1.f);
             p.synthFxSends[i].delay=std::clamp(f.value("delay",p.synthFxSends[i].delay),0.f,1.f);

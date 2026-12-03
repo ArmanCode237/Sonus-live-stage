@@ -89,6 +89,9 @@ void StagePianoEngine::setSampleRate(double sr) {
     float fsr = static_cast<float>(hostSampleRate_);
     multiSynth_.init(fsr);
     organModule_.init(fsr);
+    // v36: SYNTH / ORGAN bus FX (BUS FX tab) are processed again; buffers built here.
+    synthModuleFx_.init(fsr);
+    organModuleFx_.init(fsr);
     // Preallocate up to 8192 stereo frames per source outside the real-time callback.
     // The buffers are reused for subsequent render blocks without reallocations.
     for (auto& stem : sourceAudio_) stem.assign(16384, 0.0f);
@@ -333,7 +336,7 @@ void StagePianoEngine::applyPreset(const SynthPresetParams& p) {
         for(int i=0;i<30;i++)setModuleFxParam(synth,i,values[i]);
     };
     storeFx(true,p.synthFx);storeFx(false,p.organFx);
-    for(int i=0;i<3;i++){
+    for(int i=0;i<SYNTH_LAYER_COUNT;i++){
         setModuleFxSend(i,0,p.synthFxSends[i].modulation);
         setModuleFxSend(i,1,p.synthFxSends[i].delay);
         setModuleFxSend(i,2,p.synthFxSends[i].reverb);
@@ -500,11 +503,21 @@ bool StagePianoEngine::setStudioSlot(int rack,int slot,int field,float value){
         if(type==0 || type!=studioSlotType_[rack][slot].load()){
             release();
             studioSlotType_[rack][slot].store(type);
-            studioSlotVersion_[rack][slot].store(type==0?1:(type==5 || type==6?3:2));
+            // v36: a new DELAY is v4 (LIBRE / BPM PROPIO / BPM MASTER).
+            studioSlotVersion_[rack][slot].store(type==0?1:(type==5?4:(type==6?3:2)));
+            // v35: a new effect type starts from clean defaults. The previous effect's
+            // values meant nothing for the new one, and a REVERB slot could come back as a
+            // stale SHIMMER (p5) of a retired version. A stored preset applies its own
+            // parameters right after the type, so loading is unaffected.
+            {
+                const StudioSlotConfig fresh{};
+                for(int k=0;k<STUDIO_PARAM_COUNT;++k)studioSlotParam_[rack][slot][k].store(fresh.p[k]);
+            }
             // Fresh effect slots start with useful musical settings. Loading a
             // v1 program restores its original version and full parameter set.
             if(type==5){
-                studioSlotParam_[rack][slot][6].store(0.f); // local tempo
+                studioSlotParam_[rack][slot][3].store(.637f); // LIBRE: 375 ms
+                studioSlotParam_[rack][slot][6].store((1.f+.01f)/3.f); // BPM PROPIO
                 studioSlotParam_[rack][slot][7].store((5.f+.01f)/16.f); // quarter note
                 studioSlotParam_[rack][slot][8].store((120.f-30.f)/270.f); // independent 120 BPM
             }else if(type==6){
@@ -561,7 +574,8 @@ bool StagePianoEngine::setStudioSlot(int rack,int slot,int field,float value){
             // UI's SHIMMER_START): +12 st with a quiet +7 st, ~11 s, 184 ms grains. Only
             // params after p5: when a stored preset is applied (p0..p23 in order) its own
             // values for these come next and replace them.
-            static constexpr std::pair<int,float> start[]={{6,.75f},{7,.70f},{12,(2.f+.01f)/5.f},
+            // v36: slow, deeper modulation (0.64 Hz, ±0.6 ms) for a lush tail from the start.
+            static constexpr std::pair<int,float> start[]={{6,.75f},{7,.70f},{10,.20f},{11,.35f},{12,(2.f+.01f)/5.f},
                 {16,(7.f+24.f)/48.f},{17,.30f},{18,.85f},{19,.5f},{20,.80f},{21,.5f},{22,.65f},{23,0.f}};
             for(const auto& [k,v]:start)studioSlotParam_[rack][slot][k].store(v);
             studioSlotVersion_[rack][slot].store(SHIMMER_ENGINE_VERSION);
@@ -706,7 +720,7 @@ SynthPresetParams StagePianoEngine::getCurrentParams() const {
     for(int i=0;i<PIANO_LAYER_COUNT;i++) {p.pianoLayerZones[i].low=pianoZoneLow_[i].load();p.pianoLayerZones[i].high=pianoZoneHigh_[i].load();
         p.pianoLayerZones[i].octave=pianoLayerOct_[i].load();p.pianoLayerZones[i].transpose=pianoLayerSemi_[i].load();}
     p.synthFx=getModuleFxSnapshot(true);p.organFx=getModuleFxSnapshot(false);
-    for(int i=0;i<3;i++){p.synthFxSends[i].modulation=synthFxSend_[i][0].load();p.synthFxSends[i].delay=synthFxSend_[i][1].load();p.synthFxSends[i].reverb=synthFxSend_[i][2].load();}
+    for(int i=0;i<SYNTH_LAYER_COUNT;i++){p.synthFxSends[i].modulation=synthFxSend_[i][0].load();p.synthFxSends[i].delay=synthFxSend_[i][1].load();p.synthFxSends[i].reverb=synthFxSend_[i][2].load();}
     p.organFxSends.modulation=organFxSend_[0].load();
     p.organFxSends.delay=organFxSend_[1].load();
     p.organFxSends.reverb=organFxSend_[2].load();
@@ -2069,6 +2083,12 @@ void StagePianoEngine::render(float* outInterleavedStereo, unsigned int numFrame
 
     const ModuleFxConfig synthLocalFx=getModuleFxSnapshot(true);
     const ModuleFxConfig organLocalFx=getModuleFxSnapshot(false);
+    // v36: bus FX of the SYNTH (per-layer sends) and ORGAN modules, parallel to their racks.
+    const bool synthBusFx=synthModuleFx_.busy(synthLocalFx);
+    const bool organBusFx=organModuleFx_.busy(organLocalFx);
+    float synthBusSend[SYNTH_LAYER_COUNT][FX_BUS_COUNT]{},organBusSend[FX_BUS_COUNT]{};
+    for(int l=0;l<SYNTH_LAYER_COUNT;++l)for(int b=0;b<FX_BUS_COUNT;++b)synthBusSend[l][b]=synthFxSend_[l][b].load(std::memory_order_relaxed);
+    for(int b=0;b<FX_BUS_COUNT;++b)organBusSend[b]=organFxSend_[b].load(std::memory_order_relaxed);
     const bool chorusOn = chorusEnabled_.load();
     const float chorusRate = chorusRate_.load();
     const float chorusDepth = chorusDepth_.load();
@@ -2162,13 +2182,7 @@ void StagePianoEngine::render(float* outInterleavedStereo, unsigned int numFrame
         // A quarter/whole-note Delay at low BPM can extend far beyond ten seconds.
         float delayTailSec=10.f;
         if(unit.type==5){
-            const int div=std::clamp(int(std::floor(unit.p[7]*16.f)),0,15);
-            const bool sync=unit.p[6]>=.5f;
-            const float bpm=unit.version>=3
-                ? (sync?currentBpm:30.f+270.f*unit.p[8]) : currentBpm;
-            const float ms=unit.version>=3
-                ? tempoMilliseconds(bpm,div)
-                : (sync?tempoMilliseconds(currentBpm,div):40.f+1450.f*unit.p[3]);
+            const float ms=StudioSlotDSP::delayTimeMs(unit,currentBpm);
             const float repeats=std::clamp(6.f/(1.05f-.88f*unit.p[2]),4.f,36.f);
             delayTailSec=std::clamp(.5f+ms*.001f*(1.f+repeats),2.f,180.f);
         }
@@ -2292,6 +2306,20 @@ void StagePianoEngine::render(float* outInterleavedStereo, unsigned int numFrame
             if(pianoSignal)runStudioRack(0,pianoStems,PIANO_LAYER_COUNT,moduleStems[0][0],moduleStems[0][1]);
             if(synthSignal)runStudioRack(1,synthStems,SYNTH_LAYER_COUNT,moduleStems[1][0],moduleStems[1][1]);
             if(organSignal)runStudioRack(2,organStems,1,moduleStems[2][0],moduleStems[2][1]);
+            // Bus FX: their own wet, added to the module output (also while tails ring out).
+            if(synthBusFx){
+                float in[3][2]{};
+                for(int i=0;i<SYNTH_LAYER_COUNT;++i)for(int b=0;b<3;++b){
+                    in[b][0]+=synthStems[i][0]*synthBusSend[i][b];in[b][1]+=synthStems[i][1]*synthBusSend[i][b];}
+                float wl=0.f,wr=0.f;synthModuleFx_.process(wl,wr,in,synthLocalFx);
+                moduleStems[1][0]+=wl;moduleStems[1][1]+=wr;
+            }
+            if(organBusFx){
+                float in[3][2]{};
+                for(int b=0;b<3;++b){in[b][0]=organStems[0][0]*organBusSend[b];in[b][1]=organStems[0][1]*organBusSend[b];}
+                float wl=0.f,wr=0.f;organModuleFx_.process(wl,wr,in,organLocalFx);
+                moduleStems[2][0]+=wl;moduleStems[2][1]+=wr;
+            }
             for(int m=0;m<3;++m)moduleMax[m]=std::max(moduleMax[m],std::max(std::abs(moduleStems[m][0]),std::abs(moduleStems[m][1])));
             runStudioRack(3,moduleStems,3,L,R);
             L+=dryL;R+=dryR;

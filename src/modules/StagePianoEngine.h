@@ -92,6 +92,8 @@ public:
     }
     void setModuleFxParam(bool synth,int field,float value);
     ModuleFxConfig getModuleFxSnapshot(bool synth) const;
+    /** Tests / diagnostics only (reads audio-thread state without locking). */
+    bool organModuleFxBusy() const { return organModuleFx_.busy(getModuleFxSnapshot(false)); }
     void setMasterColorParam(int field,float v) {
         if(field==0) masterDriveOn_.store(v>=.5f);
         else if(field==1) masterDriveAmt_.store(std::clamp(v,0.f,1.f));
@@ -466,7 +468,8 @@ private:
     std::array<std::array<std::atomic<float>, FX_BUS_COUNT>, FX_SOURCE_COUNT> fxSends_{};
     std::array<std::array<float, FX_BUS_COUNT>, FX_SOURCE_COUNT> fxSendSmoothed_{};
     std::array<std::vector<float>, FX_SOURCE_COUNT> sourceAudio_{};
-    std::array<std::array<std::atomic<float>,3>,3> synthFxSend_{};
+    // One row per synth layer (A–D). v36: was 3 rows while SYNTH_LAYER_COUNT is 4 (layer D overflowed).
+    std::array<std::array<std::atomic<float>,FX_BUS_COUNT>,SYNTH_LAYER_COUNT> synthFxSend_{};
     float synthFxSendSmoothed_[3][3]{}; // audio-thread only; dezipper on AUX transitions
     std::array<std::atomic<float>,3> organFxSend_{};
     float organFxSendSmoothed_[3]{1.f,1.f,1.f};
@@ -688,10 +691,6 @@ private:
 
     StateVariableFilter svfFilter_;
     MasterEqualizer masterEq_;
-    ModulationRack modRack_;
-    StereoDelayEffect delayFx_;
-    StageReverbEffect reverbFx_;
-    ShimmerReverbEngine shimmerReverbFx_;
 };
 
 } // namespace SonusDSP

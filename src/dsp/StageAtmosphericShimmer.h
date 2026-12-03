@@ -1,4 +1,15 @@
-// Sonus Live Stage — Shimmer Atmosphere v5 (engine revision 5.0).
+// Sonus Live Stage — Shimmer Atmosphere v5 (engine revision 5.1, v36 ambient pass).
+//
+// 5.1 (measured against 5.0 with the same controls, see the FX audit):
+//   * MOD DEPTH reaches ±3 ms (was ±0.3 ms, nearly inaudible) and every line adds a slow
+//     random drift: a lush, chorused tail instead of a static one.
+//   * BLOOM is a real swell: a 4-stage long all-pass smear (≈ 0.35 s) in front of the tank.
+//   * STEREO modes differ: MONO is mono in / near-mono out, SMALL / MEDIUM / BIG scale the
+//     space 0.62 / 1 / 1.45 and the image from narrow to very wide (less centre content).
+//   * COLOR: DARK is clearly darker (in-loop HF loss + a gentle output roll-off), BRIGHT
+//     keeps more air. DARKNESS spans a wider range.
+//   * The audible transposed voices pass through a short diffuser (no grainy edge).
+//   * Wet level: the late field is ~3 dB louder at the same LEVEL.
 // Included *inside* namespace SonusDSP in StageDspEffects.h, after StereoBiquad.
 //
 // v5 is a redesign of the v4 tank after an offline analysis of its tail (v4 measured a
@@ -43,8 +54,8 @@ public:
                                     4.7f, 6.1f, 7.7f, 3.9f, 5.1f, 8.9f, 4.1f, 6.3f};
         for (int i = 0; i < 16; ++i) {
             baseDelay_[i] = lengthsMs[i] * sr_ * .001f;
-            // Largest SIZE x BIG ST scale is 1.92; leave room for modulation and Hermite taps.
-            lines_[i].assign(size_t(baseDelay_[i] * 2.05f) + size_t(sr_ * .002f) + 64, 0.f);
+            // Largest SIZE x BIG scale is 2.32; leave room for ±3 ms modulation + drift and Hermite taps.
+            lines_[i].assign(size_t(baseDelay_[i] * kMaxScale) + size_t(sr_ * kModRoomSec) + 64, 0.f);
             pos_[i] = 0;
             loopAp_[i].assign(size_t(apMs[i] * sr_ * .001f) + 1, 0.f);
             loopApPos_[i] = 0;
@@ -55,7 +66,26 @@ public:
             hfA_[i] = hfATarget_[i] = 0.f;
             modC_[i] = std::cos(float(i) * .793f);
             modS_[i] = std::sin(float(i) * .793f);
+            drift_[i] = drift2_[i] = driftTarget_[i] = 0.f;
         }
+        // BLOOM smear: long all-passes (prime-ish lengths, L/R offset) after the input diffusers.
+        static constexpr float bloomMs[kBloomStages] = {43.7f, 67.3f, 97.1f, 139.9f};
+        for (int i = 0; i < kBloomStages; ++i) {
+            bloomL_[i].assign(size_t(bloomMs[i] * sr_ * .001f) + 4, 0.f);
+            bloomR_[i].assign(size_t(bloomMs[i] * 1.071f * sr_ * .001f) + 4, 0.f);
+            bloomPosL_[i] = bloomPosR_[i] = 0;
+        }
+        // Short diffusers on the audible transposed voices.
+        static constexpr float pitchApMs[2] = {7.3f, 11.9f};
+        for (int i = 0; i < 2; ++i) {
+            pitchApL_[i].assign(size_t(pitchApMs[i] * sr_ * .001f) + 2, 0.f);
+            pitchApR_[i].assign(size_t(pitchApMs[i] * 1.13f * sr_ * .001f) + 2, 0.f);
+            pitchApPosL_[i] = pitchApPosR_[i] = 0;
+        }
+        driftCoeff_ = 1.f - std::exp(-1.f / (sr_ * .45f));
+        driftCounter_ = 0;
+        darkL_ = darkR_ = 0.f;
+        darkAlpha_ = 1.f - std::exp(-2.f * PI_F * 4200.f / sr_);
         preL_.assign(size_t(sr_ * .34f) + 16, 0.f);
         preR_.assign(preL_.size(), 0.f);
         static constexpr float offsets[kApStages] = {3.23f, 5.97f, 9.17f, 13.79f, 19.31f, 27.11f};
@@ -115,15 +145,17 @@ public:
         wetHigh_.setLowPass(sr_, highCut_, .707f);
         pitchLow_.setHighPass(sr_, std::max(lf, 120.f), .707f);
         pitchHigh_.setLowPass(sr_, highCut_, .707f);
+        // Each mode is a different space and image (measured L/R correlation of the tail
+        // ≈ 0.9 / 0.5 / 0.3 / 0.1 at the default WIDTH).
         float modeScale = 1.f;
         switch (reverbMode_) {
-            case ReverbMode::SmallStereo: modeScale = .75f; modeWidth_ = .85f; break;
-            case ReverbMode::MediumStereo: modeScale = 1.f; modeWidth_ = 1.f; break;
-            case ReverbMode::BigStereo: modeScale = 1.2f; modeWidth_ = 1.12f; break;
-            default: modeScale = 1.f; modeWidth_ = 1.f; break;
+            case ReverbMode::SmallStereo: modeScale = .62f; modeWidth_ = .62f; modeCentre_ = 1.f; break;
+            case ReverbMode::MediumStereo: modeScale = 1.f; modeWidth_ = .80f; modeCentre_ = .75f; break;
+            case ReverbMode::BigStereo: modeScale = 1.45f; modeWidth_ = .95f; modeCentre_ = .52f; break;
+            default: modeScale = 1.f; modeWidth_ = .12f; modeCentre_ = 1.f; break;   // MONO
         }
         updateWidth();
-        sizeScale_ = (.6f + size_) * modeScale;              // 0.45 … 1.92
+        sizeScale_ = (.6f + size_) * modeScale;              // 0.43 … 2.32
         for (int i = 0; i < 16; ++i) {
             const float w = 2.f * PI_F * modRate_ * (.8f + .45f * float(i) / 15.f) / sr_;
             modCr_[i] = std::cos(w); modSr_[i] = std::sin(w);
@@ -135,9 +167,11 @@ public:
             erTarget_[k][0] = std::max(8.f, tapsL[k] * erScale * sr_ * .001f);
             erTarget_[k][1] = std::max(8.f, tapsR[k] * erScale * sr_ * .001f);
         }
-        const float md = maxModSamples();
+        // MOD DEPTH: ±0.05 ms … ±3 ms (curved: the musical range sits in the first half).
+        modSamples_ = sr_ * (.00005f + .0029f * std::pow(modDepth_, 1.7f));
+        const float room = sr_ * kModRoomSec;
         for (int i = 0; i < 16; ++i)
-            delayTarget_[i] = std::clamp(baseDelay_[i] * sizeScale_, 64.f, float(lines_[i].size()) - 2.f * md - 8.f);
+            delayTarget_[i] = std::clamp(baseDelay_[i] * sizeScale_, 64.f, float(lines_[i].size()) - room - 8.f);
         loopApGainTarget_ = .30f + .30f * diffusion_;
         apGainTarget_ = .28f + .47f * diffusion_;
         updateDecay();
@@ -153,7 +187,9 @@ public:
         semisB_ = std::clamp(bSemis, -24.f, 24.f);
         gainA_ = std::clamp(aGain, 0.f, 1.f); gainB_ = std::clamp(bGain, 0.f, 1.f);
         grainSpanTarget_ = sr_ * std::clamp(grainMs, 45.f, 210.f) * .001f;
-        width_ = std::clamp(width * 2.f, 0.f, 2.f);
+        // WIDTH 0 = mono, 0.5 = the mode's natural image, 1 = 1.5x (kept above anti-phase).
+        const float w = std::clamp(width, 0.f, 1.f);
+        width_ = w < .5f ? 2.f * w : 1.f + (w - .5f);
         updateWidth();
         const float f = 300.f * std::pow(55.f, std::clamp(tone, 0.f, 1.f));
         toneAlpha_ = 1.f - std::exp(-2.f * PI_F * std::min(f, sr_ * .45f) / sr_);
@@ -234,19 +270,31 @@ public:
             denseR = allpass(denseR, apR_[s], apPosR_[s], apGain_);
         }
         const float bl = bloomS_;
-        const float tankInL = inL + (denseL - inL) * bl;
-        const float tankInR = inR + (denseR - inR) * bl;
+        // BLOOM: the long smear spreads each attack over ≈ 0.35 s, so the tail swells in.
+        float smearL = denseL, smearR = denseR;
+        if (bl > 1.e-3f)
+            for (int s = 0; s < kBloomStages; ++s) {
+                smearL = allpass(smearL, bloomL_[s], bloomPosL_[s], kBloomGain);
+                smearR = allpass(smearR, bloomR_[s], bloomPosR_[s], kBloomGain);
+            }
+        const float tankInL = inL + (smearL - inL) * bl;
+        const float tankInR = inR + (smearR - inR) * bl;
 
         // ---- FDN read: modulated delay -> in-loop all-pass -> Jot absorption ----------
-        const float md = maxModSamples() * modDepth_;
+        const float md = modSamples_;
         const float shelf = live;           // FREEZE: no absorption at any frequency
+        // Slow random drift per line (two cascaded one-poles: no pitch steps); a new target
+        // for one line every 1024 samples.
+        if (++driftCounter_ >= 1024) { driftCounter_ = 0; driftTarget_[driftLine_] = 2.f * random01() - 1.f; driftLine_ = (driftLine_ + 7) & 15; }
         float taps[16]; float sum = 0.f;
         for (int i = 0; i < 16; ++i) {
             const float nc = modC_[i] * modCr_[i] - modS_[i] * modSr_[i];
             const float ns = modS_[i] * modCr_[i] + modC_[i] * modSr_[i];
             const float k = 1.5f - .5f * (nc * nc + ns * ns);
             modC_[i] = nc * k; modS_[i] = ns * k;
-            float x = readHermite(lines_[i], pos_[i], delay_[i] + md * (1.f + modS_[i]));
+            drift_[i] += driftCoeff_ * (driftTarget_[i] - drift_[i]);
+            drift2_[i] += driftCoeff_ * (drift_[i] - drift2_[i]);
+            float x = readHermite(lines_[i], pos_[i], delay_[i] + md * (1.f + .7f * modS_[i] + .3f * drift2_[i]));
             x = allpass(x, loopAp_[i], loopApPos_[i], loopApGain_);
             // Low shelf: DC gain = gLow/gMid (bass decays a bit faster: no mud).
             lfState_[i] += lfCoeff_ * (x - lfState_[i]);
@@ -290,6 +338,10 @@ public:
         pitchToneL_ += toneAlpha_ * (outPL - pitchToneL_);
         pitchToneR_ += toneAlpha_ * (outPR - pitchToneR_);
         outPL = pitchToneL_; outPR = pitchToneR_;
+        for (int s = 0; s < 2; ++s) {
+            outPL = allpass(outPL, pitchApL_[s], pitchApPosL_[s], .55f);
+            outPR = allpass(outPR, pitchApR_[s], pitchApPosR_[s], .55f);
+        }
         pitchRegLowL_ += pitchRegCoeff_ * (regPL - pitchRegLowL_);
         pitchRegLowR_ += pitchRegCoeff_ * (regPR - pitchRegLowR_);
         regPL = regPL - pitchRegLowL_; regPR = regPR - pitchRegLowR_;   // no sub build-up in the loop
@@ -309,7 +361,7 @@ public:
             if (++pos_[i] >= lines_[i].size()) pos_[i] = 0;
         }
         // ---- wet return -------------------------------------------------------------------
-        const float common = sum * kCommonScale;
+        const float common = sum * kCommonScale * modeCentre_;
         const float lateL = wetL * kLateSide + common * kLateCentre;
         const float lateR = wetR * kLateSide + common * kLateCentre;
         const float earlyGain = kEarly * (1.f - .85f * bl);  // BLOOM trades the early field for diffusion
@@ -317,6 +369,10 @@ public:
         float returnR = lateR + erR * earlyGain + outPR * gainPitch_ * kPitchOut;
         wetLow_.processStereo(returnL, returnR);
         wetHigh_.processStereo(returnL, returnR);
+        if (color_ == ColorMode::Dark) {     // gentle first-order roll-off above ≈ 4 kHz
+            darkL_ += darkAlpha_ * (returnL - darkL_); darkR_ += darkAlpha_ * (returnR - darkR_);
+            returnL = .35f * returnL + .65f * darkL_; returnR = .35f * returnR + .65f * darkR_;
+        }
         const float mid = .5f * (returnL + returnR), side = .5f * (returnL - returnR);
         returnL = mid + side * widthEff_; returnR = mid - side * widthEff_;
         const float dryGain = std::cos(mix_ * PI_F * .5f);
@@ -338,7 +394,11 @@ private:
     static constexpr int kApStages = 6;
     static constexpr int kEarlyTaps = 8;
     static constexpr float kRtMin = 1.2f, kRtMax = 40.f;   // DECAY range (seconds, mid band)
-    static constexpr float kWetTarget = 1.10f;  // wet level matched to the Hall at equal LEVEL (pink noise)
+    static constexpr int kBloomStages = 4;
+    static constexpr float kBloomGain = .62f;
+    static constexpr float kMaxScale = 2.36f;     // largest SIZE x BIG scale (2.32) + margin
+    static constexpr float kModRoomSec = .0075f;   // 2 x 3 ms modulation + drift + taps
+    static constexpr float kWetTarget = 1.55f;  // v36: ~3 dB above the Hall at equal LEVEL (ambient)
     static constexpr float kEarly = .11f;    // early reflections: same ratio to the late field (kWetTarget) as v4
     static constexpr float kPitchOut = .80f;
     static constexpr float kPitchRegen = .9f;
@@ -411,12 +471,11 @@ private:
         v.phase[ch] += delta; v.phase[ch] -= std::floor(v.phase[ch]);
         return acc;
     }
-    float maxModSamples() const { return sr_ * .0009f; }   // MOD DEPTH 100 % = ±0.45 ms
-    void updateWidth() { widthEff_ = std::clamp(width_ * modeWidth_, 0.f, 2.2f); }
+    void updateWidth() { widthEff_ = std::clamp(width_ * modeWidth_, 0.f, 1.6f); }
     // Jot absorption per line: exact RT60 at DC (low), mid band and Nyquist (high).
     void updateDecay() {
         const float rtMid = decaySeconds(feedback_);
-        const float hfRatio = std::clamp((color_ == ColorMode::Dark ? .38f : .70f) * (1.f - .80f * damping_), .06f, 1.f);
+        const float hfRatio = std::clamp((color_ == ColorMode::Dark ? .30f : .85f) * (1.f - .88f * damping_), .04f, 1.f);
         const float rtLow = rtMid * kLowRt, rtHigh = rtMid * hfRatio;
         float gSum = 0.f;
         for (int i = 0; i < 16; ++i) {
@@ -473,6 +532,13 @@ private:
     std::array<float, 16> baseDelay_{}, delay_{}, delayTarget_{}, gains_{}, gainsTarget_{};
     std::array<float, 16> lowK_{}, lowKTarget_{}, hfA_{}, hfATarget_{}, lfState_{}, hfState_{};
     std::array<float, 16> modC_{}, modS_{}, modCr_{}, modSr_{};
+    std::array<float, 16> drift_{}, drift2_{}, driftTarget_{};
+    std::array<std::vector<float>, kBloomStages> bloomL_{}, bloomR_{};
+    std::array<size_t, kBloomStages> bloomPosL_{}, bloomPosR_{};
+    std::array<std::vector<float>, 2> pitchApL_{}, pitchApR_{};
+    std::array<size_t, 2> pitchApPosL_{}, pitchApPosR_{};
+    float driftCoeff_ = .0001f, modSamples_ = 10.f, modeCentre_ = .55f, darkL_ = 0.f, darkR_ = 0.f, darkAlpha_ = .4f;
+    int driftCounter_ = 0, driftLine_ = 0;
     std::array<size_t, 16> pos_{}, loopApPos_{};
     std::vector<float> preL_, preR_, grainL_, grainR_;
     std::array<std::vector<float>, kApStages> apL_{}, apR_{};

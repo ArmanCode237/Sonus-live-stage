@@ -316,7 +316,9 @@ public:
         transitionSamples_=std::max(16,int(sr_*.025f));
     }
 
-    inline void processStereo(float& L, float& R, bool enabled, float timeMs, float feedback, float damping, float mix, bool pingPong) {
+    /** v4=true (Studio DELAY v4): DAMPING darkens every echo, the first one included, and
+     *  PING-PONG starts the mono sum on the left and alternates L / R. */
+    inline void processStereo(float& L, float& R, bool enabled, float timeMs, float feedback, float damping, float mix, bool pingPong, bool v4 = false) {
         if (!enabled || mix <= 0.001f || bufL_.empty()) return;
 
         const size_t sz = bufL_.size();
@@ -339,11 +341,24 @@ public:
             if(--transitionRemaining_==0)currentDelayFrames_=targetDelayFrames_;
         }
 
-        float dampCoef = std::clamp(damping * 0.82f, 0.05f, 0.85f);
+        float dampCoef = std::clamp(damping * 0.82f, v4 ? 0.0f : 0.05f, 0.85f);
         lpL_ = dL * (1.0f - dampCoef) + lpL_ * dampCoef;
         lpR_ = dR * (1.0f - dampCoef) + lpR_ * dampCoef;
 
         float fb = std::clamp(feedback, 0.0f, 0.92f);
+        if (v4) {
+            if (pingPong) {
+                bufL_[writePos_] = (L + R) * 0.5f + lpR_ * fb;
+                bufR_[writePos_] = lpL_ * fb;
+            } else {
+                bufL_[writePos_] = L + lpL_ * fb;
+                bufR_[writePos_] = R + lpR_ * fb;
+            }
+            writePos_ = (writePos_ + 1) % sz;
+            L += lpL_ * mix;
+            R += lpR_ * mix;
+            return;
+        }
         if (pingPong) {
             bufL_[writePos_] = L + lpR_ * fb;
             bufR_[writePos_] = R * 0.5f + lpL_ * fb;
@@ -367,559 +382,20 @@ private:
     int transitionRemaining_=0,transitionSamples_=1024;
 };
 
-// ============================================================================
-//  ShimmerReverbEngine — Arquitectura Atmosférica FDN 8x8 + Pitch-Shifter
-//  en el Lazo de Realimentación (Inspirado en ValhallaShimmer)
-//  - Tiempos de tanque largos con matriz Householder 8x8 y descorrelación L/R
-//  - Decay masivo (hasta 40+ segundos) y expansión Mid/Side de 180°
-// ============================================================================
-class ShimmerReverbEngine {
-public:
-    enum class PitchMode : int {
-        Bypass        = 0,
-        Single        = 1,
-        Dual          = 2,
-        SingleReverse = 3,
-        DualReverse   = 4
-    };
-    enum class ReverbMode : int {
-        Mono          = 0,
-        SmallStereo   = 1,
-        MediumStereo  = 2,
-        BigStereo     = 3
-    };
-    enum class ColorMode : int {
-        Bright = 0,
-        Dark   = 1
-    };
-
-    void init(float sr) {
-        sr_ = (sr > 8000.0f) ? sr : 48000.0f;
-        const float scale = sr_ / 44100.0f;
-
-        // 1. Pre-delay estéreo (hasta 250 ms)
-        preDelayBufL_.assign(static_cast<size_t>(sr_ * 0.25f) + 32, 0.0f);
-        preDelayBufR_.assign(static_cast<size_t>(sr_ * 0.25f) + 32, 0.0f);
-        preWrite_ = 0;
-
-        // 2. Difusores de entrada (8 etapas All-Pass en serie con tiempos primos distintos en L y R)
-        const int inApTimesL[8] = {131, 193, 277, 389, 509, 643, 797, 953};
-        const int inApTimesR[8] = {149, 211, 307, 419, 541, 677, 829, 991};
-        for (int i = 0; i < 8; ++i) {
-            inApL_[i].assign(static_cast<size_t>(inApTimesL[i] * scale) + 16, 0.0f);
-            inApR_[i].assign(static_cast<size_t>(inApTimesR[i] * scale) + 16, 0.0f);
-            inApPosL_[i] = inApPosR_[i] = 0;
-        }
-
-        // 3. Tanque FDN de 8 líneas largas (de 55 ms a 125 ms base, escalables hasta 2.8x en BigStereo)
-        // Los valores de L y R son primos entre sí con amplia separación para crear una imagen estéreo enorme
-        const int combBaseL[8] = {2477, 2797, 3163, 3539, 3919, 4339, 4793, 5279};
-        const int combBaseR[8] = {2609, 2953, 3329, 3709, 4111, 4549, 5011, 5503};
-        for (int i = 0; i < 8; ++i) {
-            baseDelayL_[i] = static_cast<float>(combBaseL[i]) * scale;
-            baseDelayR_[i] = static_cast<float>(combBaseR[i]) * scale;
-            // Reservamos 3.5x de margen para que BigStereo + Size=1.0 + Modulación jamás trunquen el retardo
-            const size_t maxLenL = static_cast<size_t>(baseDelayL_[i] * 3.5f) + 256;
-            const size_t maxLenR = static_cast<size_t>(baseDelayR_[i] * 3.5f) + 256;
-            combL_[i].assign(maxLenL, 0.0f);
-            combR_[i].assign(maxLenR, 0.0f);
-            scaledDelayL_[i] = baseDelayL_[i];
-            scaledDelayR_[i] = baseDelayR_[i];
-            combPosL_[i] = combPosR_[i] = 0;
-            lpStateL_[i] = lpStateR_[i] = 0.0f;
-            hpStateL_[i] = hpStateR_[i] = 0.0f;
-        }
-
-        // 4. Difusión tardía de salida (4 etapas largas estilo Lexicon/Valhalla para el efecto "Bloom")
-        const int outApBaseL[4] = {919, 739, 571, 409};
-        const int outApBaseR[4] = {977, 787, 613, 443};
-        for (int i = 0; i < 4; ++i) {
-            outApL_[i].assign(static_cast<size_t>(outApBaseL[i] * scale * 1.4f) + 32, 0.0f);
-            outApR_[i].assign(static_cast<size_t>(outApBaseR[i] * scale * 1.4f) + 32, 0.0f);
-            outApPosL_[i] = outApPosR_[i] = 0;
-        }
-
-        // 5. Pitch Shifter Granular en Cuadratura (~165 ms de ventana para máxima suavidad sin vibrato artificial)
-        grainSize_ = static_cast<size_t>(sr_ * 0.245f); // allocate maximum once
-        if (grainSize_ < 4096) grainSize_ = 4096;
-        grainSpan_=grainSpanTarget_=std::min<float>(grainSize_-16.f,sr_*.165f);
-        grainSmoothCoef_=1.f-std::exp(-1.f/(sr_*.035f));
-        grainBufL_.assign(grainSize_, 0.0f);
-        grainBufR_.assign(grainSize_, 0.0f);
-        grainWritePos_ = 0;
-        phasorUpL_ = 0.0;
-        phasorUpR_ = 0.125; // Descorrelación estéreo en los granos L/R
-        phasorDownL_ = 0.25;
-        phasorDownR_ = 0.375;
-
-        fbLowCut_.reset();
-        fbHighCut_.reset();
-        wetLowCut_.reset();
-        wetHighCut_.reset();
-        fbReturnL_ = fbReturnR_ = 0.0f;
-        pitchReturnSmoothL_ = pitchReturnSmoothR_ = 0.0f;
-
-        dcBlockerL_x1_ = dcBlockerL_y1_ = 0.0f;
-        dcBlockerR_x1_ = dcBlockerR_y1_ = 0.0f;
-        lfoPhase_ = 0.0f;
-        pitchLpCoef_ = 1.0f - std::exp(-2.0f*PI_F*3100.0f/sr_);
-        pitchGlideCoef_=1.f-std::exp(-1.f/(sr_*.012f));
-
-        setParams(mix_, shiftSt_, feedback_, diffusion_, size_,
-                  lowCutHz_, highCutHz_, modRateHz_, modDepth_,
-                  pitchMode_, revMode_, color_);
-        pitchRatio_=pitchRatioTarget_;
-        pitchReturnGain_=pitchReturnGainTarget_;
-    }
-
-    void setParams(float mix, float shiftSemitones, float feedback,
-                   float diffusion, float size,
-                   float lowCutHz, float highCutHz,
-                   float modRateHz, float modDepth,
-                   PitchMode pitchMode, ReverbMode revMode, ColorMode color) {
-        mix_          = std::clamp(mix, 0.0f, 1.0f);
-        shiftSt_      = std::clamp(shiftSemitones, -24.0f, 24.0f);
-        feedback_     = std::clamp(feedback, 0.0f, 0.992f);
-        diffusion_    = std::clamp(diffusion, 0.0f, 0.98f);
-        size_         = std::clamp(size, 0.05f, 1.0f);
-        lowCutHz_     = std::clamp(lowCutHz, 20.0f, 1000.0f);
-        highCutHz_    = std::clamp(highCutHz, 1000.0f, 20000.0f);
-        modRateHz_    = std::clamp(modRateHz, 0.05f, 5.0f);
-        modDepth_     = std::clamp(modDepth, 0.0f, 1.0f);
-        pitchMode_    = pitchMode;
-        revMode_      = revMode;
-        color_        = color;
-
-        // Difusión estilo Golden Ratio (0.618 -> 0.78) para crear el ataque envolvente ("Bloom")
-        apCoef_ = 0.25f + diffusion_ * 0.50f;
-        pitchRatioTarget_ = std::pow(2.0, static_cast<double>(shiftSt_) / 12.0);
-        // One knob controls decay across the full useful 0..0.992 range.
-        // A physically interpretable RT60 target maps to per-round-trip loss
-        // using the actual delay length: no arbitrary 0.84 feedback ceiling.
-        // Room size and stereo model affect the time between recirculations.
-        pitchReturnGainTarget_ = 0.15f + 0.50f * feedback_;
-
-        fbLowCut_.setHighPass(sr_, lowCutHz_, 0.707f);
-        const float hcQ = (color_ == ColorMode::Dark) ? 0.55f : 0.79f;
-        // Tone color changes damping and filter Q, but must not silently pin
-        // the HIGH CUT knob to a fixed ceiling in the Dark position.
-        fbHighCut_.setLowPass(sr_, highCutHz_, hcQ);
-        // Both cut controls shape the audible wet tank, not only the very quiet
-        // pitched regeneration. This makes each knob effective in all racks.
-        wetLowCut_.setHighPass(sr_, lowCutHz_, 0.707f);
-        wetHighCut_.setLowPass(sr_, highCutHz_, hcQ);
-
-        // Escala espacial amplia según Size y ReverbMode (sin desbordar jamás el buffer de 3.5x)
-        float sizeScale = 0.45f + size_ * 1.45f; // 0.45x a 1.90x
-        if (revMode_ == ReverbMode::SmallStereo)  sizeScale *= 0.55f;
-        else if (revMode_ == ReverbMode::MediumStereo) sizeScale *= 1.05f;
-        else if (revMode_ == ReverbMode::BigStereo)    sizeScale *= 1.60f; // Hasta 3.04x (< 3.5x reservado)
-
-        float meanDelaySamples = 0.0f;
-        for (int i = 0; i < 8; ++i) {
-            scaledDelayL_[i] = baseDelayL_[i] * sizeScale;
-            scaledDelayR_[i] = baseDelayR_[i] * sizeScale;
-            meanDelaySamples += (scaledDelayL_[i] + scaledDelayR_[i]) * (1.0f / 16.0f);
-        }
-        // Feedback is psychoacoustically non-linear: the last 20% of travel
-        // gives genuinely long atmospheric tails without destabilizing the FDN.
-        // This is a nominal RT60; damping and pitch-return also shape the tail.
-        const float normalized = feedback_ / 0.992f;
-        const float desiredT60 = 0.55f + 100.0f * std::pow(normalized, 3.4f);
-        tankDecay_ = std::clamp(std::exp(-6.907755279f * meanDelaySamples /
-                                    (sr_ * desiredT60)), 0.10f, 0.9995f);
-    }
-
-    inline void processStereo(float& L, float& R) {
-        if (mix_ <= 0.001f || combL_[0].empty()) return;
-        // Smooth pitch and regeneration changes. Automation must not jump the
-        // grain-reader phase rate or feedback gain in one audio sample.
-        pitchRatio_+=(pitchRatioTarget_-pitchRatio_)*pitchGlideCoef_;
-        secondaryRatio_+=(secondaryRatioTarget_-secondaryRatio_)*pitchGlideCoef_;
-        grainSpan_+=(grainSpanTarget_-grainSpan_)*grainSmoothCoef_;
-        pitchReturnGain_+=(pitchReturnGainTarget_-pitchReturnGain_)*pitchGlideCoef_;
-
-        // 1. PRE-DELAY ESTÉREO (Conserva la imagen estéreo original del piano con cruce suave)
-        float inStereoL = L * 0.85f + R * 0.15f;
-        float inStereoR = R * 0.85f + L * 0.15f;
-        if (revMode_ == ReverbMode::Mono) {
-            float m = (L + R) * 0.5f;
-            inStereoL = inStereoR = m;
-        }
-
-        preDelayBufL_[preWrite_] = inStereoL;
-        preDelayBufR_[preWrite_] = inStereoR;
-        size_t preRead = (preWrite_ + preDelayBufL_.size()
-                          - static_cast<size_t>(preDelayMsSamples_)) % preDelayBufL_.size();
-        preWrite_ = (preWrite_ + 1) % preDelayBufL_.size();
-
-        float diffL = preDelayBufL_[preRead];
-        float diffR = preDelayBufR_[preRead];
-
-        // 2. RED DE DIFUSIÓN DE ENTRADA (Suaviza los ataques percusivos convirtiéndolos en una nube)
-        int activeStages = std::clamp(2 + static_cast<int>(diffusion_ * 6.5f), 2, 8);
-        for (int i = 0; i < activeStages; ++i) {
-            float bL = inApL_[i][inApPosL_[i]];
-            float xL = diffL;
-            diffL = -xL * apCoef_ + bL;
-            inApL_[i][inApPosL_[i]] = xL + diffL * apCoef_;
-            if (++inApPosL_[i] >= inApL_[i].size()) inApPosL_[i] = 0;
-
-            float bR = inApR_[i][inApPosR_[i]];
-            float xR = diffR;
-            diffR = -xR * apCoef_ + bR;
-            inApR_[i][inApPosR_[i]] = xR + diffR * apCoef_;
-            if (++inApPosR_[i] >= inApR_[i].size()) inApPosR_[i] = 0;
-        }
-
-        // 3. LFO MULTIFASE PARA MODULAR EL TANQUE (Crea amplitud coral y elimina resonancias estáticas)
-        lfoPhase_ += modRateHz_ / sr_;
-        if (lfoPhase_ >= 1.0f) lfoPhase_ -= 1.0f;
-        // At zero MOD DEPTH the delay taps must remain perfectly stationary.
-        const float modExcursion = modDepth_ * 42.0f * (sr_ / 44100.0f);
-
-        // Curva de Decay Atmosférico: mapea feedback_ (0..0.98) a una ganancia de sostenimiento real (0.82..0.992)
-        const float tankDecay = tankDecay_; // computed when the parameter changes, never per sample
-
-        // DAMPING (p1) is independent of HIGH CUT (p9) and COLOR (p14).
-        const float dampCoef = std::clamp(0.08f + damping_ * 0.70f +
-                                        (color_ == ColorMode::Dark ? 0.10f : 0.f),
-                                        0.08f, 0.94f);
-
-        // 4. LECTURA DE LAS 8 LÍNEAS DEL TANQUE CON INTERPOLACIÓN FRACCIONAL
-        float yL[8], yR[8];
-        float matrixSumL = 0.0f, matrixSumR = 0.0f;
-
-        for (int i = 0; i < 8; ++i) {
-            const size_t szL = combL_[i].size();
-            const size_t szR = combR_[i].size();
-
-            // 8 fases distribuidas cada 45 grados (PI/4)
-            float angle = 2.0f * PI_F * lfoPhase_ + static_cast<float>(i) * (PI_F * 0.25f);
-            float modL = std::sin(angle) * modExcursion;
-            float modR = std::cos(angle) * modExcursion;
-
-            float dL = std::clamp(scaledDelayL_[i] + modL, 16.0f, static_cast<float>(szL - 4));
-            float dR = std::clamp(scaledDelayR_[i] + modR, 16.0f, static_cast<float>(szR - 4));
-
-            auto readInterp = [](const std::vector<float>& buf, size_t sz, size_t wpos, float delay) -> float {
-                float rPos = static_cast<float>(wpos) - delay;
-                if (rPos < 0.0f) rPos += static_cast<float>(sz);
-                size_t i0 = static_cast<size_t>(rPos) % sz;
-                size_t i1 = (i0 + 1) % sz;
-                float frac = rPos - std::floor(rPos);
-                return buf[i0] * (1.0f - frac) + buf[i1] * frac;
-            };
-
-            float rawL = readInterp(combL_[i], szL, combPosL_[i], dL);
-            float rawR = readInterp(combR_[i], szR, combPosR_[i], dR);
-
-            // Filtrado pasa-bajos suave por iteración (absorción del aire)
-            lpStateL_[i] = rawL * (1.0f - dampCoef) + lpStateL_[i] * dampCoef;
-            lpStateR_[i] = rawR * (1.0f - dampCoef) + lpStateR_[i] * dampCoef;
-
-            // Filtro pasa-altos de 1 polo (~35 Hz) dentro de cada línea para evitar acumulación de subgraves
-            float dcL = lpStateL_[i] - hpStateL_[i];
-            hpStateL_[i] += dcL * 0.0045f;
-            float dcR = lpStateR_[i] - hpStateR_[i];
-            hpStateR_[i] += dcR * 0.0045f;
-
-            yL[i] = dcL;
-            yR[i] = dcR;
-            matrixSumL += dcL;
-            matrixSumR += dcR;
-        }
-
-        // Factor Householder 2/N (para N=8 es 0.25f): acopla todas las líneas entre sí sin pérdida de energía
-        const float householderL = matrixSumL * 0.25f;
-        const float householderR = matrixSumR * 0.25f;
-
-        // 5. ESCRITURA EN EL TANQUE CON CRUCE ESTÉREO + RETORNO DEL SHIMMER PITCH SHIFTER
-        for (int i = 0; i < 8; ++i) {
-            float scatL = yL[i] - householderL;
-            float scatR = yR[i] - householderR;
-
-            // Acoplamiento cruzado L <-> R para máxima anchura tridimensional
-            float fbTankL = (scatL * 0.86f + scatR * 0.14f) * tankDecay;
-            float fbTankR = (scatR * 0.86f + scatL * 0.14f) * tankDecay;
-
-            // Alternar polaridad fina de inyección para evitar cancelación de fase
-            float sign = (i & 1) ? 1.0f : -1.0f;
-            float nextInL = (diffL * 0.50f) + (fbReturnR_ * 0.24f * sign) + fbTankL;
-            float nextInR = (diffR * 0.50f) + (fbReturnL_ * 0.24f * sign) + fbTankR;
-
-            combL_[i][combPosL_[i]] = softSaturate(nextInL);
-            combR_[i][combPosR_[i]] = softSaturate(nextInR);
-
-            if (++combPosL_[i] >= combL_[i].size()) combPosL_[i] = 0;
-            if (++combPosR_[i] >= combR_[i].size()) combPosR_[i] = 0;
-        }
-
-        // Suma estéreo descorrelacionada del tanque
-        float tankOutL = (yL[0] + yL[2] + yL[4] + yL[6] - yL[1] * 0.5f + yR[3] * 0.35f) * 0.38f;
-        float tankOutR = (yR[1] + yR[3] + yR[5] + yR[7] - yR[0] * 0.5f + yL[2] * 0.35f) * 0.38f;
-
-        // 6. PITCH SHIFTER DE 4 GRANOS EN CUADRATURA DENTRO DEL LAZO DE FEEDBACK
-        // Pitch shift only the diffuse tail, never the percussive input transient.
-        grainBufL_[grainWritePos_] = tankOutL;
-        grainBufR_[grainWritePos_] = tankOutR;
-
-        float shiftedL = tankOutL;
-        float shiftedR = tankOutR;
-
-        const bool isRev = (pitchMode_ == PitchMode::SingleReverse || pitchMode_ == PitchMode::DualReverse);
-        const bool dualActive=(pitchMode_==PitchMode::Dual || pitchMode_==PitchMode::DualReverse);
-        const bool secondaryNeedsShift=multiPitchEnabled_ && dualActive &&
-            std::abs(secondaryRatioTarget_-1.0)>0.01;
-        if (pitchMode_ != PitchMode::Bypass &&
-            (std::abs(shiftSt_) > 0.01f || isRev || secondaryNeedsShift)) {
-            auto evalStereoGrains = [&](double phBaseL, double phBaseR, float& outGL, float& outGR) {
-                outGL = 0.0f;
-                outGR = 0.0f;
-                const double maxSpan = static_cast<double>(grainSpan_ - 16.f);
-                for (int g = 0; g < 4; ++g) {
-                    double offset = g * 0.25;
-                    double phL = phBaseL + offset;
-                    phL -= std::floor(phL);
-                    double phR = phBaseR + offset;
-                    phR -= std::floor(phR);
-
-                    // Ganancia 0.36f compensa la pérdida de coherencia de fase entre los 4 granos superpuestos
-                    float winL = 0.25f * (1.0f - std::cos(2.0f * PI_F * static_cast<float>(phL)));
-                    float winR = 0.25f * (1.0f - std::cos(2.0f * PI_F * static_cast<float>(phR)));
-
-                    double rPosL = static_cast<double>(grainWritePos_) - (phL * maxSpan);
-                    while (rPosL < 0.0) rPosL += static_cast<double>(grainSize_);
-                    size_t i0L = static_cast<size_t>(rPosL) % grainSize_;
-                    size_t i1L = (i0L + 1) % grainSize_;
-                    float fracL = static_cast<float>(rPosL - std::floor(rPosL));
-
-                    double rPosR = static_cast<double>(grainWritePos_) - (phR * maxSpan);
-                    while (rPosR < 0.0) rPosR += static_cast<double>(grainSize_);
-                    size_t i0R = static_cast<size_t>(rPosR) % grainSize_;
-                    size_t i1R = (i0R + 1) % grainSize_;
-                    float fracR = static_cast<float>(rPosR - std::floor(rPosR));
-
-                    outGL += (grainBufL_[i0L] * (1.0f - fracL) + grainBufL_[i1L] * fracL) * winL;
-                    outGR += (grainBufR_[i0R] * (1.0f - fracR) + grainBufR_[i1R] * fracR) * winR;
-                }
-            };
-
-            float upL = 0.0f, upR = 0.0f;
-            if(std::abs(shiftSt_) < 0.01f && !isRev){
-                upL=tankOutL;upR=tankOutR;
-            }else{
-                evalStereoGrains(phasorUpL_, phasorUpR_, upL, upR);
-            }
-
-            // Micro-detune estéreo (1.0018 en L y 0.9982 en R) para que el Shimmer tenga amplitud sinfónica
-            double stepUpBase = (isRev ? (1.0 + pitchRatio_) : (1.0 - pitchRatio_)) / static_cast<double>(grainSpan_);
-            phasorUpL_ += stepUpBase * 1.0018;
-            phasorUpL_ -= std::floor(phasorUpL_);
-            phasorUpR_ += stepUpBase * 0.9982;
-            phasorUpR_ -= std::floor(phasorUpR_);
-
-            if (pitchMode_ == PitchMode::Dual || pitchMode_ == PitchMode::DualReverse) {
-                float dnL = 0.0f, dnR = 0.0f;
-                evalStereoGrains(phasorDownL_, phasorDownR_, dnL, dnR);
-                // En modo Dual combinamos el intervalo principal con una quinta/octava complementaria
-                const double dualRatio = multiPitchEnabled_ ? secondaryRatio_ :
-                    ((pitchRatio_ > 1.05) ? (pitchRatio_ * 0.5) : (1.0 / std::max(0.25, pitchRatio_)));
-                double stepDownBase = (isRev ? (1.0 + dualRatio) : (1.0 - dualRatio)) / static_cast<double>(grainSpan_);
-                phasorDownL_ += stepDownBase * 0.9985;
-                phasorDownL_ -= std::floor(phasorDownL_);
-                phasorDownR_ += stepDownBase * 1.0015;
-                phasorDownR_ -= std::floor(phasorDownR_);
-
-                const float a=multiPitchEnabled_?primaryGain_:.72f;
-                const float b=multiPitchEnabled_?secondaryMix_:.22f;
-                const float norm=1.f/std::max(1.f,a+b);
-                shiftedL = (upL*a + dnL*b)*norm;
-                shiftedR = (upR*a + dnR*b)*norm;
-            } else {
-                shiftedL = upL*primaryGain_;
-                shiftedR = upR*primaryGain_;
-            }
-        }
-
-        grainWritePos_ = (grainWritePos_ + 1) % grainSize_;
-
-        // 7. TONE STACK DENTRO DEL FEEDBACK (Moldea progresivamente cada octava regenerada)
-        fbLowCut_.processStereo(shiftedL, shiftedR);
-        fbHighCut_.processStereo(shiftedL, shiftedR);
-
-        // Keep regenerated harmonics quieter than the unshifted tank. A 1-pole
-        // low-pass removes granular zipper/alias brightness in the feedback loop.
-        const float pitchLp = pitchLpCoef_;
-        pitchReturnSmoothL_ += pitchLp*(shiftedL-pitchReturnSmoothL_);
-        pitchReturnSmoothR_ += pitchLp*(shiftedR-pitchReturnSmoothR_);
-        const float shimmerLoopGain = pitchReturnGain_ * pitchAmount_;
-        fbReturnL_ = softSaturate(pitchReturnSmoothL_*shimmerLoopGain);
-        fbReturnR_ = softSaturate(pitchReturnSmoothR_*shimmerLoopGain);
-
-        // 8. DIFUSIÓN TARDÍA DE SALIDA (Crea el efecto "Bloom" envolvente)
-        // Keep the shifted voice audible as an actual shimmer layer, rather
-        // than burying PITCH RETURN under the unshifted reverb tank.
-        const float harmonics=(pitchMode_==PitchMode::Bypass?0.f:pitchAmount_);
-        // Audibly shape the pitched output as well as its feedback return.
-        // Before v3 the tone filter only affected the regenerating loop,
-        // leaving TONE SHIFT almost inaudible in the wet output.
-        const float harmonicsGain=multiPitchEnabled_?.76f:.32f;
-        float outL = multiPitchEnabled_
-            ? tankOutL * .88f + pitchReturnSmoothL_ * harmonicsGain * harmonics
-            : tankOutL * .94f + shiftedL * .32f * pitchAmount_;
-        float outR = multiPitchEnabled_
-            ? tankOutR * .88f + pitchReturnSmoothR_ * harmonicsGain * harmonics
-            : tankOutR * .94f + shiftedR * .32f * pitchAmount_;
-
-        const float outApGain = 0.618f; // Proporción áurea para máxima densidad suave
-        for (int i = 0; i < 4; ++i) {
-            float bL = outApL_[i][outApPosL_[i]];
-            float inL = outL;
-            outL = -inL * outApGain + bL;
-            outApL_[i][outApPosL_[i]] = inL + outL * outApGain;
-            if (++outApPosL_[i] >= outApL_[i].size()) outApPosL_[i] = 0;
-
-            float bR = outApR_[i][outApPosR_[i]];
-            float inR = outR;
-            outR = -inR * outApGain + bR;
-            outApR_[i][outApPosR_[i]] = inR + outR * outApGain;
-            if (++outApPosR_[i] >= outApR_[i].size()) outApPosR_[i] = 0;
-        }
-
-        // 9. DC BLOCKER + EXPANSOR ESTÉREO MID/SIDE (Amplitud panorámica de 180 grados)
-        float cleanL = outL - dcBlockerL_x1_ + 0.995f * dcBlockerL_y1_;
-        dcBlockerL_x1_ = outL; dcBlockerL_y1_ = cleanL;
-        float cleanR = outR - dcBlockerR_x1_ + 0.995f * dcBlockerR_y1_;
-        dcBlockerR_x1_ = outR; dcBlockerR_y1_ = cleanR;
-        wetLowCut_.processStereo(cleanL,cleanR);
-        wetHighCut_.processStereo(cleanL,cleanR);
-
-        if (revMode_ != ReverbMode::Mono) {
-            float mid  = (cleanL + cleanR) * 0.5f;
-            float side = (cleanL - cleanR) * 0.5f;
-            float widthBoost = (revMode_ == ReverbMode::BigStereo) ? 1.38f :
-                               (revMode_ == ReverbMode::MediumStereo ? 1.25f : 1.12f);
-            side *= widthBoost*stereoWidth_;
-            cleanL = mid + side;
-            cleanR = mid - side;
-        }
-
-        // Mezcla Equi-Potencia Dry/Wet para que la señal del piano nunca pierda presencia al subir el Mix
-        float dryGain = std::cos(mix_ * PI_F * 0.42f);
-        float wetGain = std::sin(mix_ * PI_F * 0.50f) * 1.04f;
-
-        L = L * dryGain + cleanL * wetGain;
-        R = R * dryGain + cleanR * wetGain;
-    }
-
-    // Multiple harmony layers inspired by the referenced MIT-licensed ShimmerVerb
-    // architecture. This implementation uses our own preallocated FDN/granular DSP.
-    // No JUCE dependency and no allocations on the audio thread.
-    void setMultiPitch(float secondSemitones,float secondLevel,float grainMs,
-                       float toneShift,float primaryLevel,float width) {
-        multiPitchEnabled_=true;
-        secondaryRatioTarget_=std::pow(2.0,std::clamp(secondSemitones,-24.f,24.f)/12.f);
-        secondaryMix_=std::clamp(secondLevel,0.f,1.f);
-        primaryGain_=std::clamp(primaryLevel,0.f,1.f);
-        stereoWidth_=std::clamp(width*2.f,0.f,2.f);
-        grainSpanTarget_=std::clamp(sr_*grainMs*.001f,1024.f,float(grainSize_)-16.f);
-        // TONE SHIFT changes the brightness of regenerated harmonics, independently
-        // from the user's HIGH CUT on the entire wet reverb output.
-        const float cutoff=std::clamp(3100.f*std::pow(4.f,2.f*(toneShift-.5f)),350.f,sr_*.45f);
-        pitchLpCoef_=1.f-std::exp(-2.f*PI_F*cutoff/sr_);
-    }
-    void setMultiPitchLegacy(){
-        multiPitchEnabled_=false;
-        secondaryRatioTarget_=secondaryRatio_;
-        secondaryMix_=.22f;
-        primaryGain_=1.f;
-        stereoWidth_=1.f;
-        grainSpanTarget_=std::min<float>(grainSize_-16.f,sr_*.165f);
-        pitchLpCoef_=1.f-std::exp(-2.f*PI_F*3100.f/sr_);
-    }
-    // Distinct control for pitched regeneration (0 = no harmonized return).
-    void setPitchReturnAmount(float value) { pitchAmount_=std::clamp(value,0.0f,1.0f); }
-    // Tank damping does not override the user's HIGH CUT frequency or COLOR.
-    void setDamping(float value) { damping_=std::clamp(value,0.0f,1.0f); }
-
-    void setPreDelayMs(float ms) {
-        if (preDelayBufL_.empty()) return;
-        preDelayMsSamples_ = std::clamp(ms * 0.001f * sr_, 0.0f,
-                                        static_cast<float>(preDelayBufL_.size() - 4));
-    }
-
-private:
-    // Saturador suave sin pérdida de nivel en señales pequeñas (ganancia unitaria alrededor de 0)
-    static inline float softSaturate(float x) {
-        const float a = std::abs(x);
-        if (a <= 0.65f) return x;
-        return std::copysign(0.65f + 0.35f * std::tanh((a - 0.65f) / 0.35f), x);
-    }
-
-    float sr_ = 48000.0f;
-    std::vector<float> preDelayBufL_, preDelayBufR_;
-    size_t preWrite_ = 0;
-    float preDelayMsSamples_ = 0.0f;
-
-    std::vector<float> inApL_[8], inApR_[8];
-    size_t inApPosL_[8] = {0}, inApPosR_[8] = {0};
-
-    std::vector<float> combL_[8], combR_[8];
-    float baseDelayL_[8] = {0}, baseDelayR_[8] = {0};
-    float scaledDelayL_[8] = {0}, scaledDelayR_[8] = {0};
-    size_t combPosL_[8] = {0}, combPosR_[8] = {0};
-    float lpStateL_[8] = {0}, lpStateR_[8] = {0};
-    float hpStateL_[8] = {0}, hpStateR_[8] = {0};
-
-    std::vector<float> outApL_[4], outApR_[4];
-    size_t outApPosL_[4] = {0}, outApPosR_[4] = {0};
-
-    std::vector<float> grainBufL_, grainBufR_;
-    size_t grainSize_ = 7920;
-    size_t grainWritePos_ = 0;
-    double phasorUpL_ = 0.0, phasorUpR_ = 0.125;
-    double phasorDownL_ = 0.25, phasorDownR_ = 0.375;
-
-    StereoBiquad fbLowCut_, fbHighCut_, wetLowCut_, wetHighCut_;
-    float fbReturnL_ = 0.0f, fbReturnR_ = 0.0f;
-    float pitchReturnSmoothL_ = 0.0f, pitchReturnSmoothR_ = 0.0f;
-    float pitchLpCoef_ = 0.4f, pitchReturnGain_ = 0.45f, pitchReturnGainTarget_ = 0.45f;
-    float pitchGlideCoef_=0.001f, tankDecay_ = 0.94f;
-    bool multiPitchEnabled_=false;
-    float secondaryMix_=.22f,primaryGain_=1.f,stereoWidth_=1.f;
-    double secondaryRatio_=1.5,secondaryRatioTarget_=1.5;
-    float grainSpan_=7920.f,grainSpanTarget_=7920.f,grainSmoothCoef_=.001f;
-
-    float dcBlockerL_x1_ = 0.0f, dcBlockerL_y1_ = 0.0f;
-    float dcBlockerR_x1_ = 0.0f, dcBlockerR_y1_ = 0.0f;
-    float lfoPhase_ = 0.0f;
-
-    float mix_ = 0.35f;
-    float shiftSt_ = 12.0f;
-    float feedback_ = 0.65f;
-    float diffusion_ = 0.88f;
-    float size_ = 0.72f;
-    float pitchAmount_ = 0.30f;
-    float damping_ = 0.35f;
-    float lowCutHz_ = 140.0f;
-    float highCutHz_ = 8500.0f;
-    float modRateHz_ = 0.42f;
-    float modDepth_ = 0.28f;
-    float apCoef_ = 0.65f;
-    double pitchRatio_ = 2.0, pitchRatioTarget_ = 2.0;
-
-    PitchMode pitchMode_ = PitchMode::Dual;
-    ReverbMode revMode_ = ReverbMode::BigStereo;
-    ColorMode color_ = ColorMode::Dark;
+// Shimmer mode enums (shared by the UI contract and StageAtmosphericShimmer). v36: the
+// FDN 8x8 "ShimmerReverbEngine" that used to live here is gone; every shimmer in the app
+// (Studio slots and the synth / organ bus reverbs) runs Shimmer Atmosphere.
+struct ShimmerReverbEngine {
+    enum class PitchMode : int { Bypass = 0, Single = 1, Dual = 2, SingleReverse = 3, DualReverse = 4 };
+    enum class ReverbMode : int { Mono = 0, SmallStereo = 1, MediumStereo = 2, BigStereo = 3 };
+    enum class ColorMode : int { Bright = 0, Dark = 1 };
 };
 
 #include "StageAtmosphericShimmer.h"
 
 // ============================================================================
-//  StageReverbEffect — Enruta automáticamente el modo 3 (AMB / SHIMMER) al
-//  nuevo motor atmosférico ShimmerReverbEngine sin requerir cambios en otros
-//  archivos C++ ni en la interfaz gráfica.
+//  StageReverbEffect — Room / Plate / Hall, and type 3 (SHIMMER) through Shimmer
+//  Atmosphere with an ambient preset driven by SIZE / DAMPING / SHIMMER amount.
 // ============================================================================
 class StageReverbEffect {
 public:
@@ -951,6 +427,7 @@ public:
         cachedType_=-1;cachedSize_=cachedDamp_=cachedDecay_=-1.0f;
         dcXL_=dcYL_=dcXR_=dcYR_=0.0f;
         if(withShimmer)shimmerEngine_.init(sr_);
+        shSize_=shDamp_=shPre_=shAmt_=-1.f;
     }
     /** Silences the tails without reallocating (safe on the audio thread). */
     void clear() {
@@ -966,16 +443,26 @@ public:
         if(!enabled || mix<0.0001f || preL_.empty()) return;
         if(type==3 && !shimmerReady_) type=2;
         if(type==3) {
-            shimmerEngine_.setPreDelayMs(preDelayMs);
-            const float highCut=11500.0f-std::clamp(damping,0.0f,1.0f)*7500.0f;
-            const float feedback=std::clamp(0.45f+size*0.52f,0.45f,0.975f);
-            auto pm=(shimmerAmt<=0.02f) ? ShimmerReverbEngine::PitchMode::Bypass :
-               (shimmerAmt>0.35f ? ShimmerReverbEngine::PitchMode::Dual : ShimmerReverbEngine::PitchMode::Single);
-            shimmerEngine_.setParams(mix,12.0f,feedback,0.86f+shimmerAmt*0.10f,
-                std::max(0.65f,size),135.0f,highCut,0.42f,0.26f+shimmerAmt*0.22f,
-                pm,ShimmerReverbEngine::ReverbMode::BigStereo,
-                (damping>0.45f)?ShimmerReverbEngine::ColorMode::Dark:ShimmerReverbEngine::ColorMode::Bright);
-            shimmerEngine_.processStereo(L,R);
+            // Reconfigured only when an argument changes (no filter design per sample).
+            if(size!=shSize_||damping!=shDamp_||preDelayMs!=shPre_||shimmerAmt!=shAmt_){
+                shSize_=size;shDamp_=damping;shPre_=preDelayMs;shAmt_=shimmerAmt;
+                const float amt=std::clamp(shimmerAmt,0.f,1.f),sz=std::clamp(size,0.f,1.f),dp=std::clamp(damping,0.f,1.f);
+                shimmerEngine_.setParams(1.f,12.f,.55f+.40f*sz,.85f,.55f+.40f*sz,140.f,11000.f-5000.f*dp,.35f,.35f,
+                    amt<=.02f?ShimmerReverbEngine::PitchMode::Bypass:ShimmerReverbEngine::PitchMode::Dual,
+                    ShimmerReverbEngine::ReverbMode::BigStereo,
+                    dp>.45f?ShimmerReverbEngine::ColorMode::Dark:ShimmerReverbEngine::ColorMode::Bright);
+                shimmerEngine_.setMultiPitch(7.f,.25f,184.f,.5f,.8f,.5f);
+                shimmerEngine_.setPitchReturnAmount(.25f+.6f*amt);
+                shimmerEngine_.setDamping(dp);
+                shimmerEngine_.setPreDelayMs(preDelayMs);
+                shimmerEngine_.setAtmosphere(.6f,false);
+            }
+            // Same contract as Room / Plate / Hall: dry * (1 - .28 mix) + wet * mix.
+            const float dryL=L,dryR=R;
+            shimmerEngine_.processStereo(L,R);   // 100 % wet
+            const float m=std::clamp(mix,0.f,1.f);
+            L=dryL*(1.f-m*.28f)+L*m*1.4f;
+            R=dryR*(1.f-m*.28f)+R*m*1.4f;
             return;
         }
         type=std::clamp(type,0,2);
@@ -1085,8 +572,9 @@ private:
     int cachedType_=-1;
     float cachedSize_=-1.0f,cachedDamp_=-1.0f,cachedDecay_=-1.f,cachedScale_=1.0f,cachedLp_=0.4f;
     float cachedFbL_[8]{},cachedFbR_[8]{};
-    ShimmerReverbEngine shimmerEngine_;
+    StageAtmosphericShimmer shimmerEngine_;
     bool shimmerReady_ = true;
+    float shSize_=-1.f,shDamp_=-1.f,shPre_=-1.f,shAmt_=-1.f;
 };
 
 
@@ -1151,45 +639,97 @@ private:
     size_t write_=0;
 };
 
-// Independent effects chain for one instrument, with per-source wet bus sends.
+// Independent effects chain for one instrument (SYNTH / ORGAN bus FX), with per-source
+// wet bus sends. v36: it is processed again (it had been disconnected since Studio 7.3).
+//  - Switching a section ON/OFF fades its wet in 10 ms (no click).
+//  - Delay and reverb tails ring out after the section is switched off.
+//  - A section whose input has been silent longer than its tail costs no CPU.
 // Delays and reverbs keep their state between notes; only dry audio is bypassed.
 class StageModuleFxRack {
 public:
-    void init(float sr) { mod_.init(sr); delay_.init(sr); reverb_.init(sr); color_.init(sr); flanger_.init(sr); }
+    void init(float sr) {
+        sr_ = sr > 8000.f ? sr : 48000.f;
+        mod_.init(sr_); delay_.init(sr_); reverb_.init(sr_); color_.init(sr_); flanger_.init(sr_);
+        for (auto& g : sec_) g = Section{};
+        step_ = 1.f / (.010f * sr_);
+    }
+    /** True while any section is enabled or still ringing (call once per block). */
+    bool busy(const ModuleFxConfig& c) const {
+        if (c.chorusEnabled || c.phaserEnabled || c.tremoloEnabled || c.flangerEnabled || c.delayEnabled ||
+            c.reverbEnabled || c.driveEnabled || c.autoPanEnabled) return true;
+        for (const auto& g : sec_) if (g.gate > 0.f || g.hold > 0) return true;
+        return false;
+    }
     void process(float& wetL,float& wetR, const float in[3][2],const ModuleFxConfig& c) {
         wetL=wetR=0.f;
-        if (c.chorusEnabled || c.phaserEnabled || c.tremoloEnabled || c.flangerEnabled) {
-            float l=in[0][0],r=in[0][1];
-            if(c.chorusEnabled || c.phaserEnabled || c.tremoloEnabled)
-                mod_.processStereo(l,r,c.tremoloEnabled,c.tremoloRate,c.tremoloDepth,
-                                   c.phaserEnabled,c.phaserRate,c.phaserDepth,c.phaserFeedback,c.phaserMix,
-                                   c.chorusEnabled,c.chorusRate,c.chorusDepth,c.chorusMix,
-                                   2,.85f,.08f,9500.f,16.f);
-            if(c.flangerEnabled)flanger_.processStereo(l,r,c.flangerRate,c.flangerDepth,c.flangerFeedback,c.flangerMix);
-            wetL+=l-in[0][0];wetR+=r-in[0][1];
+        // ---- modulation bus: chorus / phaser / tremolo / flanger (wet = processed - input)
+        {
+            Section& g=sec_[0];
+            const bool on=c.chorusEnabled||c.phaserEnabled||c.tremoloEnabled||c.flangerEnabled;
+            if(on)modCfg_=c;                     // fading out keeps the last settings
+            if(advance(g,on,in[0][0],in[0][1],.5f)){
+                float l=in[0][0],r=in[0][1];
+                const auto& m=modCfg_;
+                if(m.chorusEnabled||m.phaserEnabled||m.tremoloEnabled)
+                    mod_.processStereo(l,r,m.tremoloEnabled,m.tremoloRate,m.tremoloDepth,
+                                       m.phaserEnabled,m.phaserRate,m.phaserDepth,m.phaserFeedback,m.phaserMix,
+                                       m.chorusEnabled,m.chorusRate,m.chorusDepth,m.chorusMix,
+                                       2,.85f,.08f,9500.f,16.f);
+                if(m.flangerEnabled)flanger_.processStereo(l,r,m.flangerRate,m.flangerDepth,m.flangerFeedback,m.flangerMix);
+                wetL+=(l-in[0][0])*g.gate;wetR+=(r-in[0][1])*g.gate;
+            }
         }
-        if(c.delayEnabled) {
-            float l=in[1][0],r=in[1][1];
-            delay_.processStereo(l,r,true,c.delayMs,c.delayFeedback,.35f,c.delayMix,true);
-            wetL+=l-in[1][0];wetR+=r-in[1][1];
+        // ---- delay bus: input ramps with the switch, the echoes ring out
+        {
+            Section& g=sec_[1];
+            if(c.delayEnabled)delayCfg_=c;
+            const float repeats=std::clamp(6.f/(1.05f-delayCfg_.delayFeedback),4.f,40.f);
+            if(advance(g,c.delayEnabled,in[1][0],in[1][1],.5f+delayCfg_.delayMs*.001f*(1.f+repeats))){
+                const float l0=in[1][0]*g.gate,r0=in[1][1]*g.gate;
+                float l=l0,r=r0;
+                delay_.processStereo(l,r,true,delayCfg_.delayMs,delayCfg_.delayFeedback,.35f,std::max(delayCfg_.delayMix,.001f),true);
+                wetL+=l-l0;wetR+=r-r0;
+            }
         }
-        if(c.reverbEnabled) {
-            float l=in[2][0],r=in[2][1];
-            reverb_.processStereo(l,r,true,std::clamp(c.reverbType,0,3),
-                                  c.reverbMix,c.reverbSize,.40f,18.f,.3f);
-            const float gain=c.reverbType==3 ? std::cos(c.reverbMix*1.31947f) : 1.f-c.reverbMix*.28f;
-            wetL+=l-in[2][0]*gain;wetR+=r-in[2][1]*gain;
+        // ---- reverb bus (Room / Plate / Hall / Shimmer)
+        {
+            Section& g=sec_[2];
+            if(c.reverbEnabled)reverbCfg_=c;
+            const int type=std::clamp(reverbCfg_.reverbType,0,3);
+            if(advance(g,c.reverbEnabled,in[2][0],in[2][1],type==3?28.f:type==2?13.f:type==1?9.f:5.f)){
+                const float l0=in[2][0]*g.gate,r0=in[2][1]*g.gate;
+                float l=l0,r=r0;
+                const float mix=std::max(reverbCfg_.reverbMix,.001f);
+                reverb_.processStereo(l,r,true,type,mix,reverbCfg_.reverbSize,.40f,18.f,.3f);
+                const float gain=1.f-mix*.28f;   // every type, Shimmer included
+                wetL+=l-l0*gain;wetR+=r-r0*gain;
+            }
         }
-        // Drive & autopan may be used without any of the classic three buses.
-        if(c.driveEnabled || c.autoPanEnabled){
-            float l=(in[0][0]+in[1][0]+in[2][0])*.3333f;
-            float r=(in[0][1]+in[1][1]+in[2][1])*.3333f;
-            const float origL=l,origR=r;
-            color_.processStereo(l,r,c.driveEnabled,c.driveAmount,c.autoPanEnabled,c.autoPanRate,c.autoPanDepth);
-            wetL+=l-origL;wetR+=r-origR;
+        // ---- drive & auto-pan on the sum of the three buses
+        {
+            Section& g=sec_[3];
+            const bool on=c.driveEnabled||c.autoPanEnabled;
+            if(on)colorCfg_=c;
+            const float mixIn[2]={(in[0][0]+in[1][0]+in[2][0])*.3333f,(in[0][1]+in[1][1]+in[2][1])*.3333f};
+            if(advance(g,on,mixIn[0],mixIn[1],.05f)){
+                float l=mixIn[0],r=mixIn[1];
+                color_.processStereo(l,r,colorCfg_.driveEnabled,colorCfg_.driveAmount,colorCfg_.autoPanEnabled,colorCfg_.autoPanRate,colorCfg_.autoPanDepth);
+                wetL+=(l-mixIn[0])*g.gate;wetR+=(r-mixIn[1])*g.gate;
+            }
         }
     }
 private:
+    struct Section { float gate=0.f; int hold=0; };
+    // Moves the switch ramp; returns true while the section must be processed.
+    bool advance(Section& g,bool on,float xL,float xR,float tailSec){
+        g.gate=on?std::min(1.f,g.gate+step_):std::max(0.f,g.gate-step_);
+        if(std::abs(xL)+std::abs(xR)>2.e-6f && g.gate>0.f)g.hold=int(tailSec*sr_);
+        else if(g.hold>0)--g.hold;
+        return g.gate>0.f||g.hold>0;
+    }
+    float sr_=48000.f,step_=.002f;
+    Section sec_[4]{};
+    ModuleFxConfig modCfg_{},delayCfg_{},reverbCfg_{},colorCfg_{};
     ModulationRack mod_;
     StereoDelayEffect delay_;
     StageReverbEffect reverb_;

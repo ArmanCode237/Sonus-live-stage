@@ -2,10 +2,73 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { chooseSamplePath, hasNativeSamplePicker } from '../../api/nativePicker';
-import type { SampleLibraryStatus, SoundSummary } from '../../api/types';
+import type { CacheUsage, SampleLibraryStatus, SoundSummary } from '../../api/types';
 import { notify, runAction } from '../../store/notify';
 import { PianoPerformances } from '../shared/PianoPerformances';
 import { Btn, Empty, Field, Panel, Row, Segmented } from '../../ui/controls';
+import { Modal } from '../../ui/Modal';
+
+const bytes = (b: number) => {
+  const f = (v: number, d: number) => v.toLocaleString('es', { maximumFractionDigits: d });
+  return b >= 1e9 ? `${f(b / 1e9, 1)} GB` : b >= 1e6 ? `${f(b / 1e6, 0)} MB` : `${f(Math.max(b, 0) / 1e3, 0)} KB`;
+};
+
+/** Cache storage: how much is used and what no sample in use needs any more. */
+function CacheStorage({ running, revision, onStarted }: { running: boolean; revision: number; onStarted: () => void }) {
+  const [usage, setUsage] = useState<CacheUsage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const refresh = useCallback((rescan = false) => { api.sampleLibraryCache(rescan).then(r => setUsage(r.cache)).catch(() => setUsage(null)); }, []);
+  // Measured again whenever a preparation ends (it also removes unused caches).
+  useEffect(() => { if (!running) refresh(); }, [running, revision, refresh]);
+  const clean = async (mode: 'unused' | 'all') => {
+    setBusy(true); setConfirmAll(false);
+    try {
+      const r = await runAction(() => api.sampleLibraryCacheClean(mode, mode === 'all'));
+      if (r) {
+        setUsage(r.cache);
+        notify(`${r.message}${r.cache.removedBytes ? ` · ${bytes(r.cache.removedBytes)} liberados` : ''}`, 'ok');
+        if (r.regenerating) onStarted();
+      }
+    } finally { setBusy(false); refresh(); }
+  };
+  const unused = usage ? usage.unusedBytes + usage.tempBytes : 0;
+  const unusedFiles = usage ? usage.unusedFiles + usage.tempFiles : 0;
+  return (
+    <>
+      <div className="cache-usage" aria-label="Uso de la caché">
+        {usage ? <>
+          <span><b>{bytes(usage.bytes)}</b> en {usage.files} archivos</span>
+          <span>en uso {bytes(usage.usedBytes)}</span>
+          <span className={unusedFiles ? 'cache-usage__warn' : ''}>{unusedFiles ? `sin uso ${bytes(unused)} (${unusedFiles})` : 'sin restos'}</span>
+          <span>libre en disco {bytes(usage.freeBytes)}</span>
+        </> : <span>Midiendo la caché…</span>}
+      </div>
+      <Row>
+        <Btn plain disabled={running || busy || !unusedFiles} onClick={() => void clean('unused')}
+          title="Borra la caché de samples eliminados o movidos, duplicados y restos temporales">LIBERAR SIN USO</Btn>
+        <Btn plain variant="danger" disabled={running || busy || !usage?.files} onClick={() => setConfirmAll(true)}>BORRAR Y REGENERAR…</Btn>
+      </Row>
+      <p className="hint">PREPARAR BIBLIOTECA también borra la caché que ya ningún sample necesita (archivos eliminados, carpetas movidas, duplicados).
+        Los samples originales nunca se modifican.</p>
+      {confirmAll && usage && (
+        <Modal title="BORRAR Y REGENERAR LA CACHÉ" onClose={() => setConfirmAll(false)}>
+          <div className="form">
+            <p>Se borrarán los {usage.files} archivos de caché ({bytes(usage.bytes)}) y se preparará de nuevo toda la biblioteca
+              y los samples que usan tus programas, sonidos y performances.</p>
+            <p className="hint">Los samples originales no se tocan. Mientras se regenera, la primera carga de cada instrumento
+              será más lenta (se decodifica desde el original). Puede tardar varios minutos con bibliotecas grandes.</p>
+            <Row>
+              <span className="grow" />
+              <Btn plain onClick={() => setConfirmAll(false)}>CANCELAR</Btn>
+              <Btn plain variant="danger" autoFocus onClick={() => void clean('all')}>BORRAR Y REGENERAR</Btn>
+            </Row>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
 
 function Sources() {
   const [status, setStatus] = useState<SampleLibraryStatus | null>(null);
@@ -16,6 +79,7 @@ function Sources() {
   const [cacheDir, setCacheDir] = useState<string | null>(null);
   const [oldRoot, setOldRoot] = useState('');
   const [newRoot, setNewRoot] = useState('');
+  const [cacheRevision, setCacheRevision] = useState(0);
   const load = useCallback(() => api.sampleLibraryStatus().then(s => { setStatus(s); setError(''); }).catch(e => setError((e as Error).message)), []);
   useEffect(() => { void load(); }, [load]);
   const running = status?.progress?.running ?? false;
@@ -40,6 +104,15 @@ function Sources() {
     if (r) { setPath(''); void load(); }   // reload the full status (never trust a partial reply)
   };
   const remove = async (kind: 'root' | 'file', p: string) => { const r = await runAction(() => api.sampleLibrarySource('remove', kind, p), 'Fuente eliminada'); if (r) void load(); };
+  // The relocation copies reusable caches to the new paths; the old copies are then
+  // duplicates nobody uses, so they are freed straight away.
+  const relocate = async () => {
+    if (!await runAction(() => api.sampleLibraryRelocate(oldRoot.trim(), newRoot.trim()), 'Referencias reparadas')) return;
+    const r = await api.sampleLibraryCacheClean('unused', false).catch(() => null);
+    if (r?.cache.removedBytes) notify(`${bytes(r.cache.removedBytes)} de caché duplicada liberados`, 'ok');
+    setCacheRevision(v => v + 1);
+    void load();
+  };
   const progress = status?.progress;
   const pct = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
   const sources = [...(status?.configuration.roots ?? []).map(p => ['root', p] as const), ...(status?.configuration.files ?? []).map(p => ['file', p] as const)];
@@ -58,7 +131,7 @@ function Sources() {
       <ul className="list">
         {sources.map(([kind, p]) => (
           <li key={kind + p} className="list__row">
-            <span className="list__main list__main--static"><span className="tag">{kind === 'root' ? 'CARPETA' : 'ARCHIVO'}</span>{p}</span>
+            <span className="list__main list__main--static" title={p}><span className="tag">{kind === 'root' ? 'CARPETA' : 'ARCHIVO'}</span><span className="list__path">{p}</span></span>
             <button type="button" className="icon-btn" aria-label={`Quitar ${p}`} onClick={() => remove(kind, p)}>×</button>
           </li>
         ))}
@@ -72,9 +145,13 @@ function Sources() {
       </div>
       {progress?.lastError && <p className="hint hint--error">{progress.lastError}</p>}
       <Row>
-        <Btn plain variant="primary" disabled={running} onClick={() => runAction(() => api.sampleLibraryPrepare(), 'Preparación iniciada').then(() => load())}>PREPARAR BIBLIOTECA</Btn>
+        <Btn plain variant="primary" disabled={running} onClick={() => runAction(() => api.sampleLibraryPrepare()).then(r => {
+          if (r) notify(`Preparación iniciada${r.cache?.removedBytes ? ` · ${bytes(r.cache.removedBytes)} de caché sin uso liberados` : ''}`, 'ok');
+          void load();
+        })}>PREPARAR BIBLIOTECA</Btn>
         <Btn plain disabled={!running} onClick={() => runAction(() => api.sampleLibraryCancel(), 'Cancelado').then(() => load())}>CANCELAR</Btn>
       </Row>
+      <CacheStorage running={running} revision={cacheRevision} onStarted={() => void load()} />
       <form className="row" onSubmit={e => { e.preventDefault(); if (cacheDir?.trim()) void runAction(() => api.sampleLibraryCacheDir(cacheDir.trim()), 'Carpeta de caché actualizada').then(() => { setCacheDir(null); void load(); }); }}>
         <Field label="Caché PCM16">
           <div className="path-field">
@@ -86,7 +163,7 @@ function Sources() {
       </form>
       <details className="details">
         <summary>Reubicar una carpeta movida o renombrada</summary>
-        <form className="form" onSubmit={e => { e.preventDefault(); void runAction(() => api.sampleLibraryRelocate(oldRoot.trim(), newRoot.trim()), 'Referencias reparadas'); }}>
+        <form className="form" onSubmit={e => { e.preventDefault(); void relocate(); }}>
           {/* One EXPLORAR per path field. The previous folder may no longer exist: then type its path. */}
           <Field label="Carpeta anterior">
             <div className="path-field">
@@ -130,11 +207,14 @@ function SoundsManager() {
   return (
     <Panel title="SOUNDS" className="lib-sounds" actions={<Segmented label="Módulo" options={['PIANO', 'SYNTH', 'ORGAN']} value={module} onChange={setModule} />}>
       {piano ? (
-        <div className="row">
-          <p className="hint grow">Un sonido de piano es un sample con sus ajustes: se guarda desde el editor de la capa (GUARDAR SONIDO).
+        <>
+          <p className="hint">Un sonido de piano es un sample con sus ajustes: se guarda desde el editor de la capa (GUARDAR SONIDO).
             Las 5 capas juntas se guardan como Performance. ◆ = sonido principal del sample.</p>
-          <Segmented label="Cargar en la capa" options={['L1', 'L2', 'L3', 'L4', 'L5']} value={target} onChange={setTarget} />
-        </div>
+          <div className="row lib-sounds__target">
+            <span className="field__label">CARGAR EN LA CAPA</span>
+            <Segmented label="Cargar en la capa" options={['L1', 'L2', 'L3', 'L4', 'L5']} value={target} onChange={setTarget} />
+          </div>
+        </>
       ) : (
         <form className="row" onSubmit={e => { e.preventDefault(); if (name.trim()) void save(); }}>
           <input className="input grow" placeholder={`Guardar ${mod.toUpperCase()} actual como Sound…`} maxLength={64} value={name} onChange={e => setName(e.target.value)} aria-label="Nombre del Sound" />

@@ -19,7 +19,7 @@ public:
         if(type==1 || type==2 || type==3) mod_.init(sr_);
         if(type==4) flanger_.init(sr_);
         if(type==5) delay_.init(sr_);
-        if(type==6) { reverb_.init(sr_); atmospheric_.init(sr_); }   // v35: classic shimmer retired
+        if(type==6) { reverb_.init(sr_,false); atmospheric_.init(sr_); }   // Room/Plate/Hall + Shimmer v5 (own instance)
         if(type==7 || type==8) color_.init(sr_);
         if(type==12){ slotEqCached_=false; }
         env_=0.f; phase_=0.f; holdL_=holdR_=0.f; holdCountdown_=0;
@@ -97,8 +97,14 @@ public:
                 flanger_.processStereo(l,r,.05f+4.95f*p0,p1,p2*1.6f-.8f,1.f);
                 break;
             case 5: { // Stereo delay
-                const bool sync=cfg.p[6]>=.5f;
                 const int division=std::clamp(int(std::floor(cfg.p[7]*16.f)),0,15);
+                if(cfg.version>=4){
+                    // v4: TIEMPO = LIBRE (TIME 20 ms … 2 s) / BPM PROPIO (p8 + NOTE) / BPM MASTER (NOTE).
+                    const float time=delayTimeMs(cfg,masterBpm);
+                    delay_.processStereo(l,r,true,time,p2*.88f,p5,1.f,p4>=.5f,true);
+                    break;
+                }
+                const bool sync=cfg.p[6]>=.5f;
                 // v3: NOTE always defines the subdivision. SYNC only selects BPM source.
                 // Local BPM survives Performance / Program save and never changes masterBpm.
                 const float localBpm=30.f+270.f*std::clamp(cfg.p[8],0.f,1.f);
@@ -125,7 +131,7 @@ public:
                         const float lowcut=35.f+600.f*std::clamp(cfg.p[8],0.f,1.f);
                         const float highcut=1800.f+11500.f*std::clamp(cfg.p[9],0.f,1.f);
                         const float rate=.05f+2.95f*std::clamp(cfg.p[10],0.f,1.f);
-                        const float depth=.65f*std::clamp(cfg.p[11],0.f,1.f);
+                        const float depth=std::clamp(cfg.p[11],0.f,1.f);   // v36: full ±3 ms range (curved inside)
                         const int pitchMode=std::clamp(int(cfg.p[12]*4.999f),0,4);
                         const int stereoMode=std::clamp(int(cfg.p[13]*3.999f),0,3);
                         const int color=std::clamp(int(cfg.p[14]*1.999f),0,1);
@@ -143,9 +149,13 @@ public:
                         atmospheric_.setAtmosphere(cfg.p[22],cfg.p[23]>=.5f);
                     }
                     atmospheric_.processStereo(l,r);   // 100 % wet: no dry copy to remove
-                    // Same normalized wet gain as other reverbs, no dry duplication.
-                    wetL=std::clamp(l*p0*.82f,-3.f,3.f);
-                    wetR=std::clamp(r*p0*.82f,-3.f,3.f);
+                    // v36: WET 100 % puts the atmosphere ≈ 2 dB above the dry signal (was −4 dB,
+                    // −11 dB at the default 45 %): an ambient wash is reachable from the knob.
+                    // Above 0 dBFS a soft ceiling (1.6) instead of the hard ±3 clamp: an extreme
+                    // setting (40 s DECAY, every pitch voice at max, sustained input) can build
+                    // up the tank; it saturates smoothly and the master limiter does the rest.
+                    wetL=softCeiling(l*p0*kShimmerWet);
+                    wetR=softCeiling(r*p0*kShimmerWet);
                     return;
                 }
                 const float revMix=.78f;
@@ -247,7 +257,26 @@ public:
         wetL=std::clamp((l-inL)*output,-4.f,4.f);
         wetR=std::clamp((r-inR)*output,-4.f,4.f);
     }
+public:
+    /** Delay time of a Studio DELAY slot (ms), every version. Shared with the tail timer. */
+    static float delayTimeMs(const StudioSlotConfig& cfg,float masterBpm){
+        const int division=std::clamp(int(std::floor(cfg.p[7]*16.f)),0,15);
+        const float localBpm=30.f+270.f*std::clamp(cfg.p[8],0.f,1.f);
+        if(cfg.version>=4){
+            const int mode=std::clamp(int(cfg.p[6]*3.f),0,2);   // 0 LIBRE, 1 BPM PROPIO, 2 BPM MASTER
+            if(mode==0)return 20.f*std::pow(100.f,std::clamp(cfg.p[3],0.f,1.f));
+            return tempoMilliseconds(mode==1?localBpm:masterBpm,division);
+        }
+        const bool sync=cfg.p[6]>=.5f;
+        if(cfg.version>=3)return tempoMilliseconds(sync?masterBpm:localBpm,division);
+        return sync?tempoMilliseconds(masterBpm,division):40.f+1450.f*std::clamp(cfg.p[3],0.f,1.f);
+    }
 private:
+    static constexpr float kShimmerWet=2.2f;
+    static float softCeiling(float x){
+        const float a=std::abs(x);
+        return a<=1.f?x:std::copysign(1.f+.6f*std::tanh((a-1.f)/.6f),x);
+    }
     int type_=0;
     float sr_=48000.f,env_=0.f,phase_=0.f,holdL_=0.f,holdR_=0.f;
     int holdCountdown_=0;

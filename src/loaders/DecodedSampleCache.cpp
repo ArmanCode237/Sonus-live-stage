@@ -112,6 +112,9 @@ bool headerValid(const Header& h,uint64_t stamp,int preset){
         h.fingerprint==stamp && h.preset==preset && h.strokes>0 && h.strokes<=maxRecords &&
         h.pcmBytes>0 && h.pcmBytes<=maxPcmBytes;
 }
+uint64_t strokeChecksum(const StrokeSample& s){
+    return mix(mix(14695981039346656037ULL,s.pcmL.data(),s.pcmL.size()*2),s.pcmR.data(),s.pcmR.size()*2);
+}
 void writeStroke(std::ostream& f,const StrokeSample& s){
 #define W(x) write(f,s.x)
     W(index);W(zone);W(layerIndex);W(totalLayersInZone);W(velocityFrom);W(switchPoint);
@@ -125,12 +128,13 @@ void writeStroke(std::ostream& f,const StrokeSample& s){
 #undef W
     const uint64_t published=s.publishedAutoLoop?s.publishedAutoLoop->load(std::memory_order_acquire):0;
     write(f,published);
-    const uint64_t checksum=mix(mix(14695981039346656037ULL,s.pcmL.data(),s.pcmL.size()*2),s.pcmR.data(),s.pcmR.size()*2);
-    write(f,checksum);
+    write(f,strokeChecksum(s));
     f.write(reinterpret_cast<const char*>(s.pcmL.data()),s.pcmL.size()*2);
     f.write(reinterpret_cast<const char*>(s.pcmR.data()),s.pcmR.size()*2);
 }
-bool readStroke(std::istream& f,StrokeSample& s,uint64_t& accumulated){
+// The PCM checksum is returned in `expected` and verified by the caller (in parallel,
+// see verifyStrokes): hashing byte by byte on one thread cost 3x the disk read.
+bool readStroke(std::istream& f,StrokeSample& s,uint64_t& accumulated,uint64_t& expected){
 #define R(x) if(!read(f,s.x))return false
     R(index);R(zone);R(layerIndex);R(totalLayersInZone);R(velocityFrom);R(switchPoint);
     R(flags);R(isReleaseStroke);R(alternateStartFrame);R(explicitOneShot);
@@ -141,7 +145,7 @@ bool readStroke(std::istream& f,StrokeSample& s,uint64_t& accumulated){
     R(levelGainLinear);R(loopDecayDbPerS);R(decayCoef);R(damperIndex);R(softDamperIndex);
     R(damperT60Seconds);R(softDamperT60Seconds);R(sampleScale);
 #undef R
-    uint64_t published=0,expected=0;
+    uint64_t published=0;expected=0;
     if(!read(f,published)||!read(f,expected))return false;
     if(!s.frames||s.frames>maxFramesPerStroke||s.sampleRate<8000||s.sampleRate>384000 ||
        !std::isfinite(s.sampleScale)||s.sampleScale<=0.f||s.sampleScale>10.f||
@@ -154,10 +158,25 @@ bool readStroke(std::istream& f,StrokeSample& s,uint64_t& accumulated){
     s.pcmL.resize(s.frames);s.pcmR.resize(s.frames);
     if(!f.read(reinterpret_cast<char*>(s.pcmL.data()),size_t(s.frames)*2) ||
        !f.read(reinterpret_cast<char*>(s.pcmR.data()),size_t(s.frames)*2))return false;
-    if(mix(mix(14695981039346656037ULL,s.pcmL.data(),s.pcmL.size()*2),s.pcmR.data(),s.pcmR.size()*2)!=expected)return false;
     s.readyFrames->store(s.frames,std::memory_order_release);
     s.publishedAutoLoop->store(published,std::memory_order_release);
     return true;
+}
+// Same checksum as before, one stroke per task over a few threads. Any mismatch rejects
+// the whole cache, exactly like the former inline check.
+bool verifyStrokes(const std::vector<StrokeSample>& strokes,const std::vector<uint64_t>& expected){
+    std::atomic<size_t> next{0};std::atomic<bool> ok{true};
+    auto work=[&]{
+        for(size_t i;ok.load(std::memory_order_relaxed)&&(i=next.fetch_add(1))<strokes.size();)
+            if(strokeChecksum(strokes[i])!=expected[i])ok.store(false);
+    };
+    const unsigned hw=std::max(1u,std::thread::hardware_concurrency());
+    const size_t helpers=std::min<size_t>({size_t(hw>1?hw-1:0),size_t(7),strokes.size()>1?strokes.size()-1:0});
+    std::vector<std::thread> pool;pool.reserve(helpers);
+    try{for(size_t t=0;t<helpers;++t)pool.emplace_back(work);}catch(...){}   // fewer threads is still correct
+    work();
+    for(auto& t:pool)t.join();
+    return ok.load();
 }
 void writeInstrument(std::ostream& f,const PianoInstrument& p){
     writeString(f,p.name);writeString(f,p.variant);writeString(f,p.version);writeString(f,p.formatType);
@@ -286,8 +305,10 @@ bool DecodedSampleCache::load(const std::string& source,int sf2Preset,PianoInstr
     if(!readInstrument(f,stage))return false;
     stage.strokes.resize(hdr.strokes);
     uint64_t actual=0;
-    for(auto& stroke:stage.strokes)if(!readStroke(f,stroke,actual))return false;
+    std::vector<uint64_t> checksums(stage.strokes.size());
+    for(size_t i=0;i<stage.strokes.size();++i)if(!readStroke(f,stage.strokes[i],actual,checksums[i]))return false;
     if(actual!=hdr.pcmBytes)return false;
+    if(!verifyStrokes(stage.strokes,checksums))return false;
     switch(readEmbedded(f,stage.embeddedSound)){
         case Trailer::Valid:break;
         case Trailer::Corrupt:return false;
@@ -377,5 +398,69 @@ bool DecodedSampleCache::rebindRelocated(const std::string& oldSource,
 #endif
     if(!ok)fs::remove(temp,ec);
     return ok&&containsFresh(newSource,preset);
+}
+}
+
+namespace SonusDSP {
+namespace {
+bool hexStem(const std::string& s){
+    if(s.size()!=16)return false;
+    for(char c:s)if(!std::isxdigit(static_cast<unsigned char>(c)))return false;
+    return true;
+}
+// "0123456789abcdef.nvscache" / ".npcache": a finished cache file of this app.
+bool isCacheName(const std::string& name){
+    const auto dot=name.find('.');
+    if(dot==std::string::npos||!hexStem(name.substr(0,dot)))return false;
+    const auto ext=lower(name.substr(dot));
+    return ext==".nvscache"||ext==".npcache";
+}
+// "<cache>.tmp.<stamp>.<thread>" (both writers) or "<cache>.relink.<stamp>" (NPCACHE5 relink).
+bool isTempName(const std::string& name){
+    const auto dot=name.find('.');
+    if(dot==std::string::npos||!hexStem(name.substr(0,dot)))return false;
+    const auto rest=lower(name.substr(dot));
+    for(const char* prefix:{".nvscache.tmp.",".npcache.tmp.",".npcache.relink."})
+        if(rest.rfind(prefix,0)==0)return true;
+    return false;
+}
+}
+DecodedSampleCache::Usage DecodedSampleCache::maintain(const std::set<std::string>& keep,Clean mode){
+    Usage u;
+    const fs::path dir=directory();
+    std::error_code ec;
+    if(dir.empty()||!fs::is_directory(dir,ec)||ec)return u;
+    std::set<std::string> kept;
+    for(const auto& k:keep)kept.insert(lower(k));
+    const auto now=fs::file_time_type::clock::now();
+    // Non-recursive: the folder may be shared with other files, which are never listed.
+    std::vector<fs::path> entries;
+    for(fs::directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec),end;!ec&&it!=end;it.increment(ec)){
+        std::error_code e;
+        if(it->is_regular_file(e)&&!e)entries.push_back(it->path());
+    }
+    for(const auto& path:entries){
+        const std::string name=path.filename().string();
+        const bool cache=isCacheName(name),temp=!cache&&isTempName(name);
+        if(!cache&&!temp)continue;
+        std::error_code e;const uint64_t size=fs::file_size(path,e);if(e)continue;
+        bool remove=false;
+        if(temp){
+            const auto written=fs::last_write_time(path,e);
+            if(e||now-written<std::chrono::minutes(15))continue;      // possibly still being written
+            ++u.tempFiles;u.tempBytes+=size;
+            remove=mode!=Clean::None;
+        }else{
+            ++u.files;u.bytes+=size;
+            if(kept.count(lower(name))){++u.usedFiles;u.usedBytes+=size;remove=mode==Clean::All;}
+            else{++u.unusedFiles;u.unusedBytes+=size;remove=mode!=Clean::None;}
+        }
+        if(!remove)continue;
+        if(fs::remove(path,e)&&!e){++u.removedFiles;u.removedBytes+=size;}
+        else ++u.busyFiles;
+    }
+    const auto space=fs::space(dir,ec);
+    if(!ec)u.freeBytes=uint64_t(space.available);
+    return u;
 }
 }

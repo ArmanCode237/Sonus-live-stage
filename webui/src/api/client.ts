@@ -2,7 +2,7 @@
 // error reporting; views never call fetch() directly.
 import type {
   ControlState, EngineParams, EngineState, FactoryMeta, HardwareStatus, Json, LearnState, MappingState, LibraryItem, NamedPreset,
-  PianoLayerSource, ProgramSlot, SampleLibraryStatus, SoundSummary, Dx7Bank, Mt32Status, D50Bank } from './types';
+  PianoLayerSource, ProgramSlot, SampleLibraryStatus, CacheUsage, SoundSummary, Dx7Bank, Mt32Status, D50Bank } from './types';
 import type { StudioRack } from '../data/studio';
 
 export class ApiError extends Error {
@@ -126,7 +126,10 @@ export const api = {
   sampleLibrarySource: (action: 'add' | 'remove', type: 'root' | 'file', path: string) =>
     post<SampleLibraryStatus>('/api/sample-library/source', { action, type, path }),
   sampleLibraryCacheDir: (path: string) => post('/api/sample-library/cache-directory', { path }),
-  sampleLibraryPrepare: () => post('/api/sample-library/prepare'),
+  sampleLibraryPrepare: () => post<{ cache?: CacheUsage }>('/api/sample-library/prepare', {}, 60000),
+  sampleLibraryCache: (rescan = false) => get<{ cache: CacheUsage }>(`/api/sample-library/cache${rescan ? '?rescan=1' : ''}`, 60000),
+  sampleLibraryCacheClean: (mode: 'unused' | 'all', regenerate?: boolean) =>
+    post<{ cache: CacheUsage; regenerating: boolean; message: string }>('/api/sample-library/cache/clean', { mode, regenerate }, 120000),
   sampleLibraryCancel: () => post('/api/sample-library/cancel'),
   sampleLibraryRelocate: (oldRoot: string, newRoot: string) =>
     post<{ message: string; updatedFiles?: number }>('/api/sample-library/relocate', { oldRoot, newRoot }, 60000),

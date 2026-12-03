@@ -90,15 +90,52 @@ void StageApp::registerLibraryRoutes() {
         res.set_content(R"({"ok":true})","application/json");
     });
 
+    // v36: PREPARAR also keeps the cache folder tidy. Before decoding, caches no source in
+    // use needs any more (deleted or moved samples, duplicates left by a relocation, SF2
+    // caches from before v35, abandoned temporary files) are removed. Samples used by
+    // programs / Sounds / Performances outside the library are prepared as well.
     svr.Post("/api/sample-library/prepare",[this](const httplib::Request& req,httplib::Response& res){
         if(!localLibraryRequest(req)){res.status=403;return;}
-        std::vector<std::string> sources;
-        for(const auto& entry:registeredEntries(true))
-            if(entry.extension==".npno"||entry.extension==".nsp"||DecodedSampleCache::supports(entry.path))sources.push_back(entry.path);
+        if(sampleLibraryWorker.progress().running){res.status=409;
+            res.set_content(json{{"ok",false},{"progress",libraryProgressJson()},
+                {"message","Ya hay una preparación en curso"}}.dump(),"application/json");return;}
+        auto sources=cacheSourcesInUse(true);
+        const auto cleaned=DecodedSampleCache::maintain(cacheFileNames(sources),DecodedSampleCache::Clean::Unused);
         const bool started=sampleLibraryWorker.prepareAsync(std::move(sources));
         if(!started)res.status=409;
-        res.set_content(json{{"ok",started},{"progress",libraryProgressJson()},
-            {"message",started?"Preparación iniciada":"Ya existe una preparación o no se encontraron archivos compatibles"}}.dump(),"application/json");
+        res.set_content(json{{"ok",started},{"progress",libraryProgressJson()},{"cache",cacheUsageJson(cleaned)},
+            {"message",started?"Preparación iniciada":"No se encontraron archivos compatibles"}}.dump(),"application/json");
+    });
+
+    // What the cache folder holds now; nothing is changed.
+    svr.Get("/api/sample-library/cache",[this](const httplib::Request& req,httplib::Response& res){
+        if(!localLibraryRequest(req)){res.status=403;return;}
+        const auto usage=DecodedSampleCache::maintain(cacheFileNames(cacheSourcesInUse(req.has_param("rescan"))),
+            DecodedSampleCache::Clean::None);
+        res.set_content(json{{"ok",true},{"cache",cacheUsageJson(usage)}}.dump(),"application/json");
+    });
+
+    // {"mode":"unused"} removes only what no source in use needs; {"mode":"all"} empties the
+    // cache. "regenerate":true then prepares the library again (the default for "all").
+    svr.Post("/api/sample-library/cache/clean",[this](const httplib::Request& req,httplib::Response& res){
+        if(!localLibraryRequest(req)){res.status=403;return;}
+        const auto body=json::parse(req.body.empty()?std::string("{}"):req.body,nullptr,false);
+        const auto mode=body.is_object()?body.value("mode",std::string("unused")):std::string{};
+        if(mode!="unused"&&mode!="all"){res.status=400;
+            res.set_content(R"({"ok":false,"error":"Modo inválido"})","application/json");return;}
+        if(sampleLibraryWorker.progress().running){res.status=409;
+            res.set_content(R"({"ok":false,"error":"Cancela la preparación antes de limpiar la caché"})","application/json");return;}
+        const bool all=mode=="all";
+        const bool regenerate=body.value("regenerate",all);
+        auto sources=cacheSourcesInUse(true);
+        const auto usage=DecodedSampleCache::maintain(cacheFileNames(sources),
+            all?DecodedSampleCache::Clean::All:DecodedSampleCache::Clean::Unused);
+        const bool started=regenerate&&sampleLibraryWorker.prepareAsync(std::move(sources));
+        std::string message=usage.removedFiles?"Caché liberada":"No había caché que eliminar";
+        if(usage.busyFiles)message+=" · "+std::to_string(usage.busyFiles)+" en uso se conservan";
+        if(started)message+=" · regenerando la biblioteca";
+        res.set_content(json{{"ok",true},{"cache",cacheUsageJson(usage)},{"regenerating",started},
+            {"progress",libraryProgressJson()},{"message",message}}.dump(),"application/json");
     });
 
     svr.Post("/api/sample-library/cancel",[this](const httplib::Request& req,httplib::Response& res){

@@ -175,6 +175,18 @@ export interface SampleLibraryStatus extends Json {
   progress: { running: boolean; cancelled: boolean; total: number; done: number; failed: number; skipped: number; current: string; lastError: string };
 }
 
+/** The PCM cache folder: what is used, what no sample in use needs any more. */
+export interface CacheUsage {
+  dir: string;
+  files: number; bytes: number;
+  usedFiles: number; usedBytes: number;
+  /** Deleted or moved samples, duplicates, obsolete SF2 caches. */
+  unusedFiles: number; unusedBytes: number;
+  tempFiles: number; tempBytes: number;
+  removedFiles: number; removedBytes: number; busyFiles: number;
+  freeBytes: number;
+}
+
 /** A DX7 32-voice cartridge (factory = Dexed banks, user = imported .syx). */
 export interface Dx7Bank { id: string; name: string; source: 'factory' | 'user'; voices: string[] }
 

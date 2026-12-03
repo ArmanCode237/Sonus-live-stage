@@ -73,6 +73,9 @@ std::shared_ptr<PianoInstrument> InstrumentPool::getOrLoad(const std::string& pa
     if(ec){outStatusMsg="Error obteniendo fecha del instrumento";return {};}
     std::string ext=canonical.extension().string();
     std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
+    // Only a SoundFont has presets. Any other format always uses -1, so a saved
+    // "sf2Preset":0 on an SFZ / NSMP cannot create a second RAM entry or disk cache.
+    if(ext!=".sf2")sf2Preset=-1;
     // Do not collapse distinct SoundFont presets into one cached instrument.
     const std::string key=canonical.generic_string()+"#sf2:"+std::to_string(sf2Preset);
     std::shared_ptr<Entry> entry;

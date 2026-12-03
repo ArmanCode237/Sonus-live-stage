@@ -5,7 +5,7 @@ using namespace SonusDSP;
 int main(){
  for(float sr:{44100.f,48000.f,96000.f}){
   for(int mode=1;mode<=2;mode++){
-   ShimmerReverbEngine e;e.init(sr);
+   StageAtmosphericShimmer e;e.init(sr);   // v36: the FDN 8x8 engine was replaced
    e.setPreDelayMs(18.f);
    e.setParams(.65f,12.f,.72f,.9f,.85f,150.f,7500.f,.42f,.25f,
       mode==1?ShimmerReverbEngine::PitchMode::Single:ShimmerReverbEngine::PitchMode::Dual,

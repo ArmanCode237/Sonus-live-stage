@@ -404,6 +404,11 @@ if(STAGE_BUILD_SAMPLE_TESTS)
     src/modules/StagePianoEngine.cpp src/modules/StageSynthModule.cpp src/modules/StageOrganModule.cpp)
   target_include_directories(LiveStageLiveClickFreeCheck PRIVATE src src/core src/modules src/dsp third_party)
   add_test(NAME live_clickfree_v32 COMMAND LiveStageLiveClickFreeCheck)
+  # v36: SYNTH / ORGAN bus FX processed again (tails, click-free switch, idle, layer D sends).
+  add_executable(LiveStageBusFxCheck tests/v36_bus_fx.cpp
+    src/modules/StagePianoEngine.cpp src/modules/StageSynthModule.cpp src/modules/StageOrganModule.cpp)
+  target_include_directories(LiveStageBusFxCheck PRIVATE src src/core src/modules src/dsp third_party)
+  add_test(NAME bus_fx_v36 COMMAND LiveStageBusFxCheck)
   # v32.2: DX7 layer on msfa with the factory cartridges.
   add_executable(LiveStageDx7Check tests/v32_dx7_engine.cpp src/modules/StageSynthModule.cpp)
   target_include_directories(LiveStageDx7Check PRIVATE src src/core src/modules src/dsp third_party)

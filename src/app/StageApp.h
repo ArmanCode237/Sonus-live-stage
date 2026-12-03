@@ -20,6 +20,8 @@
 #include "core/WorkstationHost.h"
 #include "loaders/BankLoader.h"
 #include "loaders/SampleLibraryManager.h"
+#include "loaders/DecodedSampleCache.h"
+#include <set>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -106,6 +108,13 @@ private:
     std::vector<LibraryEntry> registeredEntries(bool includeLegacy);
     json libraryIndexItems(bool force);
     json libraryProgressJson();
+    /** v36: canonical paths of the cacheable samples worth keeping a PCM cache for: the
+     *  library plus anything programs, Sounds, Performances or the loaded layers use.
+     *  `fresh` rescans the library folders; otherwise the persistent index is used.
+     *  Takes dataMutex and sampleLibraryMutex itself: call with neither held. */
+    std::vector<std::string> cacheSourcesInUse(bool fresh);
+    static std::set<std::string> cacheFileNames(const std::vector<std::string>& sources);
+    static json cacheUsageJson(const DecodedSampleCache::Usage& usage);
 
     // ---- Programs and control mappings (StageApp.cpp) --------------------
     void ensurePianoSoundRefs();

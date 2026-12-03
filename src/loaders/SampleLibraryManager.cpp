@@ -58,6 +58,8 @@ bool SampleLibraryManager::prepareAsync(std::vector<std::string> paths){
                 } else{success=false;report="Formato sin caché PCM; los presets de programa no contienen audio decodificable.";}
             }catch(const std::exception& e){success=false;report=e.what();}
             catch(...){success=false;report="Error desconocido preparando el instrumento.";}
+            if(!success&&report.empty())
+                report="No se pudo preparar su caché (formato no compatible o archivo dañado).";
             {std::lock_guard<std::mutex> g(mutex_);
                 ++status_.done;if(skip)++status_.skipped;
                 if(!success){++status_.failed;status_.error=source+": "+report;}

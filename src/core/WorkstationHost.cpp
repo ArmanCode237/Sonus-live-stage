@@ -241,7 +241,7 @@ void WorkstationHost::registerAllParameters() {
     for(int module=0;module<2;module++)for(int k=0;k<30;k++)
         registry_.registerParam(std::string(module==0?"synthFx":"organFx")+fxFields[k],fxMin[k],fxMax[k],
             [this,module,k](float v){setModuleFxParam(module==0,k,v);});
-    for(int l=0;l<3;l++)for(int b=0;b<3;b++){
+    for(int l=0;l<SYNTH_LAYER_COUNT;l++)for(int b=0;b<3;b++){
         const char* names[3]={"Mod","Delay","Reverb"};
         registry_.registerParam("synthSend"+std::to_string(l)+names[b],0.f,1.f,
             [this,l,b](float v){setModuleFxSend(l,b,v);});
@@ -729,7 +729,7 @@ void WorkstationHost::applySynthPresetJsonImpl(const json& p) {
     }
     {
         const json sends = p.value("synthFxSends", json::array());
-        for(size_t i=0;i<3;++i){
+        for(size_t i=0;i<size_t(SYNTH_LAYER_COUNT);++i){
             const json v=(sends.is_array() && i<sends.size() && sends[i].is_object())?sends[i]:json::object();
             setModuleFxSend(int(i),0,v.value("modulation",0.f));
             setModuleFxSend(int(i),1,v.value("delay",0.f));

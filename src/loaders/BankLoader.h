@@ -15,6 +15,8 @@ public:
     // Control-thread only. Allows InstrumentPool to persist PCM off the request path.
     static void setNpnoCacheDirectory(const std::filesystem::path& directory);
     static bool hasNpnoCache(const std::string& source);
+    // Where NPCACHE5 for `source` lives (read-only lookup; the reader/writer is unchanged).
+    static std::filesystem::path npnoCachePath(const std::string& source);
     static bool rebindNpnoCache(const std::string& oldSource,const std::string& newSource);
     static void persistNpnoCache(const std::string& path,const PianoInstrument& instrument);
     static bool loadNpnoNativeShared(const std::string& path,const std::shared_ptr<PianoInstrument>& owner,std::string& status);

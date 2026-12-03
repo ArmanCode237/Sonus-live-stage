@@ -53,9 +53,10 @@ int main(){
   const double bd=std::abs(20*std::log10(run(b1,sr,3,3,-1).rmsLate/run(b0,sr,3,3,-1).rmsLate));
   std::cout<<"   BLOOM 0->1 level change (noise) = "<<bd<<" dB\n";
   assert(bd<3.0); // BLOOM shapes the build-up; it is not a volume knob
-  // 5) worst-case stability: bounded for 40 s
+  // 5) worst-case stability: bounded for 40 s. v36: WET is 2.2x louder (ambient), so the
+  //    bound is the slot's soft output ceiling (1.6), not the former 1.3.
   auto w=base();for(int k:{7,2,20,17,22,4,9})w.p[k]=1.f;w.p[1]=0;w.p[12]=.5f;
-  assert(run(w,sr,40,10,220).peak<1.3);
+  assert(run(w,sr,40,10,220).peak<1.61);
  }
  // 5b) stereo image like Hall: positive L/R correlation, early reflections within 15 ms
  {

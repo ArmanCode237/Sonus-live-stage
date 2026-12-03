@@ -54,7 +54,7 @@ const REVERB_CONTROLS: readonly (readonly ControlDef[])[] = [
   [[0, 'WET', '%'], [1, 'AIR DAMP', '%'], [3, 'PRE-DELAY', 'ms'], [4, 'HALL SIZE', '%']],
   [[0, 'WET', '%'], [1, 'DARKNESS', '%'], [2, 'PITCH RETURN', '%'], [3, 'PRE-DELAY', 'ms'], [4, 'SPACE', '%'],
     [6, 'PITCH A', 'st'], [7, 'DECAY', 's'], [8, 'LOW CUT', 'Hz'], [9, 'HIGH CUT', 'Hz'],
-    [10, 'MOD RATE', 'Hz'], [11, 'MOD DEPTH', '%'], [15, 'DIFFUSION', '%']],
+    [10, 'MOD RATE', 'Hz'], [11, 'MOD DEPTH', 'mod'], [15, 'DIFFUSION', '%']],
 ];
 
 export interface StudioSlot { type: number; enabled: boolean; version: number; params: number[] }
@@ -77,7 +77,7 @@ const REVERB_V2_EXTRAS: readonly ControlDef[] = [[6, 'DIFFUSION', '%'], [7, 'DEC
 // Shimmer v3+: dual pitch-shifter voice (setMultiPitch); v4 adds BLOOM.
 const SHIMMER_V3_EXTRAS: readonly ControlDef[] = [
   [16, 'PITCH B', 'st'], [17, 'B LEVEL', '%'], [20, 'A LEVEL', '%'],
-  [18, 'GRAIN', 'ms'], [19, 'TONE', 'Hz'], [21, 'HARM WIDTH', 'width'],
+  [18, 'GRAIN', 'ms'], [19, 'TONE', 'Hz'], [21, 'WIDTH', 'width'],
 ];
 const SHIMMER_V4_EXTRAS: readonly ControlDef[] = [[22, 'BLOOM', '%']];
 
@@ -89,7 +89,28 @@ export const shimmerDecaySeconds = (value: number): number =>
 export const SHIMMER_FREEZE_PARAM = 23;
 export const isShimmer = (slot: StudioSlot): boolean => slot.type === 6 && reverbModel(slot) === 3;
 
+/** DELAY time source. v4: LIBRE (TIME) / BPM PROPIO (BPM + NOTE) / BPM MASTER (NOTE).
+ *  v3 has no free time: BPM PROPIO / BPM MASTER. v1 keeps its TIME knob. */
+export const DELAY_TIME_MODES: readonly string[] = ['LIBRE (ms)', 'BPM PROPIO', 'BPM MASTER'];
+export const DELAY_SYNC_V3: readonly string[] = ['BPM PROPIO', 'BPM MASTER'];
+export const DRIVE_CHARACTERS: readonly string[] = ['SUAVE', 'DURO', 'FOLD'];
+export const ON_OFF: readonly string[] = ['OFF', 'ON'];
+/** 0 = LIBRE, 1 = BPM PROPIO, 2 = BPM MASTER (same rule as StudioSlotDSP::delayTimeMs). */
+export const delayTimeMode = (slot: StudioSlot): number => {
+  const p6 = slot.params[6] ?? 0;
+  if (slot.version >= 4) return optionIndex(p6, 3);
+  if (slot.version >= 3) return p6 >= 0.5 ? 2 : 1;
+  return p6 >= 0.5 ? 2 : 0;
+};
+
 export function slotControls(slot: StudioSlot): readonly ControlDef[] {
+  if (slot.type === 5 && slot.version >= 3) {
+    // Only the knobs the current time source uses (v3's TIME knob never did anything).
+    const mode = delayTimeMode(slot);
+    return [[0, 'LEVEL', '%'], [2, 'FEEDBACK', '%'],
+      ...(mode === 0 ? [[3, 'TIME', 'ms'] as const] : mode === 1 ? [[8, 'BPM', 'bpm'] as const] : []),
+      [5, 'DAMPING', '%']];
+  }
   if (slot.type === 6) {
     const model = reverbModel(slot);
     const base = REVERB_CONTROLS[model];
@@ -115,7 +136,12 @@ export function slotOptions(slot: StudioSlot): SlotOption[] {
       out.push({ param: 14, label: 'COLOR', options: SHIMMER_COLOR_MODES });
     }
   }
-  if (slot.type === 5 && slot.version >= 3) out.push({ param: 7, label: 'DIVISION', options: NOTE_DIVISIONS });
+  if (slot.type === 5 && slot.version >= 3) {
+    out.push({ param: 6, label: 'TIEMPO', options: slot.version >= 4 ? DELAY_TIME_MODES : DELAY_SYNC_V3 });
+    if (delayTimeMode(slot) !== 0) out.push({ param: 7, label: 'NOTA', options: NOTE_DIVISIONS });
+    out.push({ param: 4, label: 'PING-PONG', options: ON_OFF });
+  }
+  if (slot.type === 7 && slot.version >= 2) out.push({ param: 1, label: 'CARÁCTER', options: DRIVE_CHARACTERS });
   return out;
 }
 
@@ -168,17 +194,24 @@ export function slotValueText(value: number, unit: string, type: number, param: 
       if (!Number.isNaN(hz)) return hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : hz < 10 ? `${hz.toFixed(2)} Hz` : `${Math.round(hz)} Hz`;
     }
     if (unit === 's' && param === 7) { const sec = shimmerDecaySeconds(value); return sec < 10 ? `${sec.toFixed(1)} s` : `${Math.round(sec)} s`; }
-    if (unit === 'width') return `${Math.round(value * 200)}%`;
+    if (unit === 'width') return `${Math.round(value < 0.5 ? value * 200 : 100 + (value - 0.5) * 100)}%`;
+    if (unit === 'mod') return `±${(0.05 + 2.9 * value ** 1.7).toFixed(2)} ms`;
     if (param === 7 && unit === '%' && version >= 3) return `${Math.round(0.992 * value * 100)}%`;
     return `${Math.round(value * 100)}%`;
   }
   if (unit === 'Hz') {
     if (type === 1 && param === 5) return `${Math.round(2000 + 14000 * value)} Hz`;
-    const base = type === 3 ? 0.5 : type === 5 ? 0 : 0.1;
-    const span = type === 3 ? 13.5 : 5.9;
+    // Rates exactly as StudioSlotDSP maps them.
+    const [base, span] = type === 1 ? [0.12, 5.88] : type === 3 ? [0.5, 13.5] : type === 4 ? [0.05, 4.95]
+      : type === 8 ? [0.05, 11.95] : [0.1, 5.9];
     return `${(base + value * span).toFixed(2)} Hz`;
   }
-  if (unit === 'ms') return `${Math.round(type === 5 ? 40 + 1450 * value : type === 6 ? 240 * value : 2 + 80 * value)} ms`;
+  if (unit === 'bpm') return `${Math.round(30 + 270 * value)} BPM`;
+  if (unit === 'ms' && type === 5) {
+    const ms = version >= 4 ? 20 * 100 ** value : 40 + 1450 * value;
+    return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${Math.round(ms)} ms`;
+  }
+  if (unit === 'ms') return `${Math.round(type === 6 ? 240 * value : 2 + 80 * value)} ms`;
   if (unit === 'bits') return `${Math.round(4 + value * 12)} bits`;
   if (unit === 'x') return `${Math.round(1 + value * 31)}×`;
   if (unit === 'dB') return `${(param === 0 ? -36 + 34 * value : 12 * value).toFixed(1)} dB`;

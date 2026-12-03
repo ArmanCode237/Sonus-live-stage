@@ -214,6 +214,9 @@
 button.list__main:hover { background: #1c1f22; }
 .list__main.is-active { box-shadow: inset 3px 0 0 var(--led); color: #fff; }
 .list__main--static { display: flex; align-items: center; justify-content: flex-start; }
+/* A long path is shortened with an ellipsis; its tag (CARPETA / ARCHIVO) never shrinks. */
+.list__main--static > .tag { flex: 0 0 auto; overflow: visible; }
+.list__path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list--dense .list__main { min-height: calc(var(--ctl-h) * .8); font-size: var(--fs-sm); }
 .browser { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
 .browser__bar { display: flex; align-items: center; gap: 8px; }
