@@ -20,7 +20,10 @@ y **ORGAN** (drawbars, percusión y rotary). Funciona como aplicación de Window
 | **PERFORM** | TRANSPOSE y OCTAVE SHIFT son ahora pulsadores **− / +** con pantalla, y KB TOUCH es un selector con tres LEDs. Las perillas y los botones tienen un acabado de aluminio cepillado. |
 | **Buscador del synth** | Cada resultado indica si reemplaza **todo el synth** (PATCH A–D) o **solo una capa** (→ CAPA), y hay un filtro **QUÉ REEMPLAZA** (sección 4). |
 | **Biblioteca** | Cada campo que pide una carpeta o un archivo tiene su propio botón **EXPLORAR…** (sección 2). |
-| **Pantalla** | Todos los textos, botones y pantallas siguen el tamaño de la interfaz (sección 2). |
+| **Pantalla** | Todos los textos, botones y pantallas siguen el tamaño de la interfaz (sección 2). Tipografías nuevas incluidas en la app (se ven igual en cualquier equipo) y pantallas de valor rediseñadas. |
+| **Synth** | Editor reorganizado: FUENTE → OSCILADOR → SALIDA → FILTRO → AMPLIFICADOR, y solo se muestran los controles que hacen algo con el motor elegido. Osciladores con mucho menos aliasing en notas agudas (sección 6). |
+| **Carga de samples** | La app y el VST3 comparten la caché sin invalidarse entre sí: ya no se vuelven a decodificar los pianos al cambiar de uno a otro. |
+| **Editar parámetros** | Las perillas y faders avanzan en unidades enteras (TUNE de 1 en 1 ct, volumen de 1 en 1 %). **Clic en el valor** para escribirlo con decimales; **Shift** para ajuste fino (sección 2). |
 
 ---
 
@@ -69,6 +72,27 @@ instrumentos y las ROMs no se incluyen: tú aportas las tuyas (ver la sección 1
 - **TAMAÑO** (75 % … 150 %) amplía o reduce toda la interfaz: textos, botones, perillas y pantallas. Atajos: **Ctrl +**, **Ctrl −** y **Ctrl 0** para restablecer (**⌘** en Mac).
 - El selector de tema (**STAGE** / **STUDIO DARK**) cambia el color del chasis.
 - Es una preferencia de este equipo: no cambia ningún sonido ni Program.
+
+**Ajustar perillas y faders**
+
+Cada perilla y fader muestra su valor en una pequeña pantalla. Hay dos formas de cambiarlo:
+
+| Cómo | Qué hace |
+|---|---|
+| **Arrastrar** (arriba / abajo) | Avanza en unidades enteras de lo que se ve: 1 ct, 1 dB, 1 %, 1 ms, 1 Hz, 1 BPM… Así el TUNE o el volumen caen en valores limpios |
+| **Rueda del ratón** | Igual, a pasos cortos |
+| **Flechas ↑ ↓ / → ←** | ±1 unidad exacta (por ejemplo, TUNE +1 ct) |
+| **RePág / AvPág** | ±10 unidades |
+| **Mantener Shift** | Ajuste fino con cualquiera de los anteriores: el último decimal que muestra la pantalla (0,1 ct, 0,1 dB, 0,1 %…) |
+| **Doble clic en la perilla** | Valor por defecto |
+| **Clic en la pantalla del valor** (o **Intro / F2** con la perilla seleccionada) | Escribe el valor exacto, con los decimales que quieras |
+
+**Escribir un valor:**
+- Al hacer clic, el valor actual queda seleccionado: escribe el nuevo y pulsa **Intro**. **Esc** cancela.
+- Un número sin unidad usa la unidad que se está mostrando: si ves «120 ms» y escribes 300, son 300 ms.
+- También puedes escribir la unidad: `250 ms`, `1.5 s`, `2k` (2 kHz), `440 Hz`, `-3 dB`, `L30` / `R20` / `C` (panorama), `ON` / `OFF`. Vale la coma o el punto decimal.
+- Si el texto no se entiende, el recuadro se marca en ámbar y sigue abierto para corregirlo.
+- Los valores fuera de rango se ajustan al mínimo o máximo del parámetro.
 
 **Cabecera (siempre visible)**
 
@@ -209,9 +233,19 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
   - **BROWSER** abre el buscador y **★** marca favorito;
   - **GUARDAR** crea un **preset nuevo de usuario** o guarda la edición sobre el preset de fábrica (el original se puede restaurar);
   - el nombre del preset de usuario aparece en esta pantalla y en PERFORM, también tras reiniciar o recuperar un Program.
-- **Capas A–D:** cada capa tiene su propio motor:
-  - **SÍNTESIS**: sustractivo, wavetable, FM de 4 operadores, **DX7**, **MT-32**, LA32…;
-  - oscilador, filtro y envolventes.
+- **Capas A–D:** cada capa tiene su propio motor. El editor sigue el recorrido de la señal, con un color por etapa:
+
+| Tarjeta | Qué contiene |
+|---|---|
+| **1 · FUENTE** (ámbar) | Botones del **motor**: SUBTRACTIVE, FM 2-OP, WAVETABLE, FM4, LA HYBRID, DX7, MT-32, LA32. Debajo, la **forma de onda** (agrupada en CLÁSICAS, ANALÓGICAS, ENSEMBLE, DIGITALES y ADITIVAS), la **wavetable** o el **algoritmo**, y la pantalla OSC con la forma que suena |
+| **OSCILADOR** | Solo los controles que usa la onda o el motor elegido: **MEZCLA** (SAW / PULSE / SUB / NOISE en JUNO, JUPITER y TRIPLE VCO), **OSC 2**, **PULSO** (PW, PWM), **FM**, **WAVETABLE / PARCIALES**. Si la onda no tiene ajustes propios (SAW, SINE…), la tarjeta no aparece |
+| **SALIDA** | DRIVE (antes del filtro), LEVEL, PAN y GAIN de la capa |
+| **2 · FILTRO** (cian) | Filtro y su envolvente. En **LA32** es la TVF del chip: no hay tipo de filtro |
+| **3 · AMPLIFICADOR** (verde) | Envolvente de amplitud y VEL→AMP |
+
+  - **FM4:** los cuatro operadores aparecen en una tabla (RATIO, LEVEL, ATK, DEC, SUS) junto a FEEDBACK y VEL→MOD.
+  - **DX7 y MT-32:** el sonido sale de su propia voz (operadores y envolventes del DX7, timbre del MT-32), así que no se muestran el filtro ni las envolventes del synth. El navegador de cartuchos o timbres ocupa ese espacio.
+  - Los osciladores trabajan a **doble frecuencia de muestreo** internamente: las notas agudas suenan limpias, sin frecuencias espurias metálicas.
 - **Pestañas inferiores:**
   - **LFO** y **MATRIZ** (modulación);
   - **EXPRESIÓN** (rueda, aftertouch, transitorios);

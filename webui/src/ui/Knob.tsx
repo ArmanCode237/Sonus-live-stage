@@ -1,7 +1,10 @@
 // Rotary control. One component for every knob in the app.
-//   drag vertically (Shift = fine) · wheel · double-click = default · arrows/PgUp/PgDn
-import { memo, useCallback, useId, useRef } from 'react';
-import { formatValue, fromNorm, toNorm, type ParamSpec } from '../params/spec';
+//   drag vertically · wheel · arrows (±1 unit) · PgUp/PgDn (±10) · Home/End · double-click = default
+//   Shift = fine (the readout's last digit) · click the readout / Enter / F2 = type a value
+// v36: drag, wheel and keys land on whole units of the readout (1 ct, 1 dB, 1 %, 1 ms…).
+import { memo, useCallback, useId, useRef, useState } from 'react';
+import { formatValue, fromNorm, quantize, stepValue, toNorm, type ParamSpec } from '../params/spec';
+import { ValueReadout } from './ValueReadout';
 import { useMapAttrs, type MapAttrs } from '../store/mappings';
 import { useParam } from '../store/hooks';
 import { MOD_DRAG_TYPE, connectMod, modSource, modTarget, setModDragging, useModConnections, useModDragging } from '../store/modMatrix';
@@ -77,16 +80,18 @@ export interface KnobViewProps {
 export const KnobView = memo(function KnobView({ label, value, spec, onChange, size = 'md', format, disabled, title, mapAttrs, mods, modDrop, onModDrop }: KnobViewProps) {
   const labelId = useId();
   const drag = useRef<{ y: number; norm: number } | null>(null);
+  const [editing, setEditing] = useState(false);
   const ready = spec !== undefined && value !== undefined;
   const norm = ready ? toNorm(spec, value) : 0;
   const origin = ready && spec.min < 0 && spec.max > 0 && !spec.log ? toNorm(spec, 0) : 0;
   const a = Math.min(origin, norm), b = Math.max(origin, norm);
   const text = !ready ? '—' : format ? format(value) : formatValue(spec, value);
 
-  const commitNorm = useCallback((n: number) => {
+  const commitNorm = useCallback((n: number, fine = false) => {
     if (!spec) return;
-    onChange(fromNorm(spec, n));
-  }, [spec, onChange]);
+    const next = quantize(spec, fromNorm(spec, n), fine);
+    if (next !== value) onChange(next);
+  }, [spec, onChange, value]);
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!ready || disabled || e.button !== 0) return;
@@ -99,16 +104,24 @@ export const KnobView = memo(function KnobView({ label, value, spec, onChange, s
     const range = e.shiftKey ? 900 : 180;
     const next = Math.min(1, Math.max(0, d.norm + (d.y - e.clientY) / range));
     d.norm = next; d.y = e.clientY;
-    commitNorm(next);
+    commitNorm(next, e.shiftKey);
   };
   const endDrag = () => { drag.current = null; };
+  // Keys: exactly ±1 grid unit (Shift: ±1 readout digit), PgUp/PgDn ±10.
   const nudge = (steps: number, fine: boolean) => {
     if (!ready || disabled) return;
-    if (spec.step) { onChange(Math.min(spec.max, Math.max(spec.min, value + steps * spec.step))); return; }
-    commitNorm(norm + steps * (fine ? 0.002 : 0.01));
+    const next = stepValue(spec, value, steps, fine);
+    if (next !== value) onChange(next);
   };
-  const onWheel = (e: React.WheelEvent) => { if (!disabled) nudge(e.deltaY < 0 ? 1 : -1, e.shiftKey); };
+  // Wheel: ~1 % of the travel per notch (log ranges stay usable), never less than one unit.
+  const onWheel = (e: React.WheelEvent) => {
+    if (!ready || disabled) return;
+    const dir = e.deltaY < 0 ? 1 : -1;
+    const next = quantize(spec, fromNorm(spec, norm + dir * (e.shiftKey ? 0.002 : 0.01)), e.shiftKey);
+    if (next !== value) onChange(next); else nudge(dir, e.shiftKey);
+  };
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.key === 'Enter' || e.key === 'F2') && ready && !disabled) { e.preventDefault(); setEditing(true); return; }
     const map: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 };
     if (e.key in map) { e.preventDefault(); nudge(map[e.key], e.shiftKey); }
     if (e.key === 'Home' && spec) { e.preventDefault(); onChange(spec.min); }
@@ -146,7 +159,8 @@ export const KnobView = memo(function KnobView({ label, value, spec, onChange, s
         <line className="knob__pointer" x1="40" y1="38" x2="40" y2="19" transform={`rotate(${-135 + norm * 270} 40 40)`} />
       </svg>
       <span className="knob__label" id={labelId}>{label}</span>
-      <output className="knob__value">{text}</output>
+      <ValueReadout className="knob__value" label={label} text={text} spec={spec} value={value} format={format}
+        onCommit={onChange} disabled={disabled} editing={editing} setEditing={setEditing} />
     </div>
   );
 });

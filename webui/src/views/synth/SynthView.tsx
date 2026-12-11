@@ -1,5 +1,5 @@
 // Synth: factory/user browser, global controls and the four-layer voice editor.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import type { NamedPreset } from '../../api/types';
 import {
@@ -9,6 +9,8 @@ import {
 } from '../../data/constants';
 import { SYNTH_FACTORY } from '../../data/synthFactory';
 import { useEngine, useParam } from '../../store/hooks';
+import { useMapAttrs } from '../../store/mappings';
+import { SYNTH_ENGINE_HINTS, SYNTH_WAVE_GROUPS, oscUsage, type OscUsage } from './oscUsage';
 import {
   displayName, isEdited, restoreFactoryOriginal, saveFactoryEdit, toggleFavorite, useFactoryMeta,
 } from '../../store/synthFactory';
@@ -29,7 +31,11 @@ import { EnvGraph, ModMatrixPanel, ModRail } from './ModPanel';
 import { FilterScreen, LfoScreen, WaveScreen } from './SynthScreens';
 
 // v32.4 workspace: patch bar (browser overlay) · layer tabs A-D · modulation rail ·
-// one-screen editor (engine / filter + envelopes) · bottom deck for the rest.
+// one-screen editor (v37: 1 FUENTE → OSCILADOR → SALIDA / 2 FILTRO / 3 AMPLIFICADOR)
+// · bottom deck for the rest.
+
+/** Current value of a parameter (0 while the engine state loads). */
+function useParamValue(id: string): number { return useParam(id).value ?? 0; }
 const DECK_TABS = ['LFO', 'MATRIZ', 'EXPRESIÓN', 'VOICE', 'SEQ', 'INSERTS'] as const;
 
 // ---------------------------------------------------------------- browser
@@ -110,127 +116,147 @@ function PatchBar({ layer }: { layer: number }) {
   );
 }
 
-// ---------------------------------------------------------------- layer tabs
-/** What the OSC 2 level knob does on waveforms that reuse it. */
-const OSC2_ROLE: Record<number, string> = {
-  14: 'OSC2 = cantidad de plegado', 29: 'OSC2 = DCW (sigue la envolvente de filtro)', 30: 'OSC2 = DCW resonante (sigue la envolvente de filtro)',
-  31: 'SAW = VCO1 · OSC2 = VCO2 · SUB = VCO3 (−1 oct)', 32: 'OSC2 = barrido de sync por la envolvente de filtro', 33: 'OSC2 = apertura de las 7 sierras',
-};
+// ---------------------------------------------------------------- source (v37)
+// The editor follows the signal: 1 · FUENTE (engine, waveform, screen) → OSCILADOR (only the
+// controls this engine / waveform reads, see oscUsage.ts) → SALIDA, then 2 · FILTRO and
+// 3 · AMPLIFICADOR. DX7 and MT-32 bring their own voice: no filter / envelope cards for them.
 
-/** Layer output: LEVEL (into filter / inserts), PAN and GAIN (trim after the inserts). */
-function OutKnobs({ L }: { L: string }) {
+/** Waveform picker grouped by family (36 waveforms in five optgroups). */
+function WavePicker({ L }: { L: string }) {
+  const { value, set } = useParam(`${L}wave`);
+  const mapAttrs = useMapAttrs(`${L}wave`);
   return (
-    <div className="knobs out-knobs">
-      <ParamKnob id={`${L}vol`} label="LEVEL" size="sm" /><ParamKnob id={`${L}pan`} label="PAN" size="sm" />
-      <ParamKnob id={`${L}gain`} label="GAIN" size="sm" />
-    </div>
+    <label className="field wave-picker" {...mapAttrs}>
+      <span className="field__label">FORMA DE ONDA</span>
+      <select className="select" aria-label="Forma de onda" value={value === undefined ? '' : Math.round(value)} onChange={e => set(Number(e.target.value))}>
+        {SYNTH_WAVE_GROUPS.map(g => (
+          <optgroup key={g.name} label={g.name}>
+            {g.waves.map(w => <option key={w} value={w}>{SYNTH_WAVES[w]}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </label>
   );
 }
 
-// Engines without the MIXER card show the layer output inside ENGINE.
-const NO_MIXER = new Set([3, 5, 6]);
-
-function SynthesisSelect({ L, type }: { L: string; type: number }) {
-  const { value: wave } = useParam(`${L}wave`);
-  const w = Math.round(wave ?? 0);
+function SourceCard({ L, type, u }: { L: string; type: number; u: OscUsage }) {
   return (
-    <fieldset className="group engine-card"><legend>ENGINE</legend>
-      <ParamSelect id={`${L}synthType`} label="SÍNTESIS" options={SYNTH_SYNTHESIS_TYPES} />
-      {type === 0 && <>
-        <ParamSelect id={`${L}wave`} label="FORMA DE ONDA" options={SYNTH_WAVES} />
-        {OSC2_ROLE[w] && <p className="hint">{OSC2_ROLE[w]}</p>}
-      </>}
-      {(type === 2 || type === 4) && <ParamSelect id={`${L}wtIdx`} label="WAVETABLE" options={SYNTH_WAVETABLES} />}
-      <WaveScreen L={L} />
-      {NO_MIXER.has(type) && <OutKnobs L={L} />}
+    <fieldset className="group synth-card synth-card--source" data-stage="source"><legend><span className="stage-badge">1</span>FUENTE</legend>
+      <ParamSegmented id={`${L}synthType`} label="Motor de síntesis" options={SYNTH_SYNTHESIS_TYPES} />
+      <p className="synth-card__hint">{SYNTH_ENGINE_HINTS[type]}</p>
+      <div className="synth-card__pickers">
+        {type === 0 && <WavePicker L={L} />}
+        {u.wtTable && <ParamSelect id={`${L}wtIdx`} label="WAVETABLE" options={SYNTH_WAVETABLES} />}
+        {type === 3 && <ParamSelect id={`${L}fm4Algo`} label="ALGORITMO" options={FM4_ALGORITHMS} />}
+      </div>
+      {!u.ownVoice && <WaveScreen L={L} />}
     </fieldset>
   );
 }
 
-function Fm4({ L }: { L: string }) {
+/** A labelled cluster of knobs inside the OSCILADOR card. */
+function Cluster({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="osc-cluster"><span className="osc-cluster__title">{title}</span><div className="knobs">{children}</div></div>;
+}
+
+function OscCard({ L, type, wave, u }: { L: string; type: number; wave: number; u: OscUsage }) {
+  const tripleVco = type === 0 && wave === 31;     // SAW = VCO 1, SUB = VCO 3 (one octave down)
+  const clusters: ReactNode[] = [];
+  if (u.mix.saw || u.mix.pulse || u.mix.sub || u.mix.noise) clusters.push(
+    <Cluster key="mix" title={type === 7 ? 'PARCIAL 1' : type === 4 ? 'PARCIAL DCO' : 'MEZCLA'}>
+      {u.mix.saw && <ParamKnob id={`${L}saw`} label={tripleVco ? 'VCO 1' : 'SAW'} size="sm" />}
+      {u.mix.pulse && <ParamKnob id={`${L}pulse`} label="PULSE" size="sm" />}
+      {u.mix.sub && <ParamKnob id={`${L}sub`} label={tripleVco ? 'VCO 3' : 'SUB'} size="sm" />}
+      {u.mix.noise && <ParamKnob id={`${L}noise`} label="NOISE" size="sm" />}
+    </Cluster>);
+  if (u.osc2Level || u.osc2Tune || u.osc2Wave) clusters.push(
+    <Cluster key="osc2" title={type === 7 ? 'PARCIAL 2' : 'OSC 2'}>
+      {u.osc2Wave && <ParamSegmented id={`${L}osc2Wave`} label="Onda OSC 2" options={type === 7 ? SYNTH_OSC2_WAVES.slice(0, 2) : SYNTH_OSC2_WAVES} />}
+      {u.osc2Level && <ParamKnob id={`${L}osc2`} label={u.osc2Role ?? 'LEVEL'} size="sm" />}
+      {u.osc2Tune && <><ParamKnob id={`${L}osc2Semi`} label="SEMI" size="sm" /><ParamKnob id={`${L}osc2Det`} label="DETUNE" size="sm" /></>}
+    </Cluster>);
+  if (u.pw) clusters.push(
+    <Cluster key="pw" title="PULSO"><ParamKnob id={`${L}pw`} label="PW" size="sm" />
+      {u.pwm && <><ParamKnob id={`${L}pwmDepth`} label="PWM" size="sm" /><ParamKnob id={`${L}pwmRate`} label="PWM RATE" size="sm" /></>}</Cluster>);
+  if (u.fm) clusters.push(
+    <Cluster key="fm" title="FM"><ParamKnob id={`${L}fmRatio`} label="RATIO" size="sm" /><ParamKnob id={`${L}fmIndex`} label="INDEX" size="sm" /></Cluster>);
+  if (u.wtMorph || u.la || u.laRing) clusters.push(
+    <Cluster key="wt" title={type === 7 ? 'LA32' : type === 4 ? 'PARCIALES' : 'WAVETABLE'}>
+      {u.wtMorph && <ParamKnob id={`${L}wtMorph`} label="MORPH" size="sm" />}
+      {u.la && <ParamKnob id={`${L}laMix`} label="WT↔DCO" size="sm" />}
+      {u.laRing && <ParamKnob id={`${L}laRing`} label="RING" size="sm" />}
+    </Cluster>);
+  if (!clusters.length) return null;
   return (
-    <>
-      <fieldset className="group"><legend>FM4 · ALGORITHM</legend>
-        <ParamSelect id={`${L}fm4Algo`} label="ALGORITMO" options={FM4_ALGORITHMS} />
-        <div className="knobs">
-          <ParamKnob id={`${L}fm4Fb`} label="FEEDBACK" size="sm" /><ParamKnob id={`${L}fm4Vel`} label="VEL→MOD" size="sm" />
-        </div>
-        <p className="hint">OP4 tiene feedback. Los moduladores usan LEVEL como índice; los carriers, como volumen.</p>
-      </fieldset>
-      {[1, 2, 3, 4].map(op => (
-        <fieldset key={op} className="group"><legend>OP {op}</legend>
-          <div className="knobs">
-            <ParamKnob id={`${L}op${op}Ratio`} label="RATIO" size="sm" /><ParamKnob id={`${L}op${op}Level`} label="LEVEL" size="sm" />
-            <ParamKnob id={`${L}op${op}Atk`} label="ATTACK" size="sm" /><ParamKnob id={`${L}op${op}Dec`} label="DECAY" size="sm" />
-            <ParamKnob id={`${L}op${op}Sus`} label="SUSTAIN" size="sm" />
-          </div>
-        </fieldset>
-      ))}
-    </>
+    <fieldset className="group synth-card synth-card--osc" data-stage="source"><legend>OSCILADOR</legend>
+      <div className="osc-clusters">{clusters}</div>
+    </fieldset>
   );
 }
 
-function Osc({ L }: { L: string }) {
-  const { value: typeValue } = useParam(`${L}synthType`);
-  const type = Math.round(typeValue ?? 0);
-  if (type === 3) return <div className="editor-grid editor-grid--3"><SynthesisSelect L={L} type={type} /><Fm4 L={L} /></div>;
-  if (type === 5) return <div className="editor-grid editor-grid--3"><SynthesisSelect L={L} type={type} /><Dx7Browser layer={Number(L.slice(1, -1)) - 1} /></div>;
-  if (type === 6) return <div className="editor-grid editor-grid--3"><SynthesisSelect L={L} type={type} /><Mt32Browser layer={Number(L.slice(1, -1)) - 1} /></div>;
+/** FM4: the four operators as one compact table (ratio / level / A-D-S per operator). */
+function Fm4Card({ L }: { L: string }) {
   return (
-    <div className="editor-grid editor-grid--3">
-      <SynthesisSelect L={L} type={type} />
-      {type === 7 && (
-        <fieldset className="group"><legend>LA32 · PARTIALS</legend>
-          <div className="knobs"><ParamKnob id={`${L}laRing`} label="RING" size="sm" /></div>
-          <p className="hint" title="Generador de onda del chip LA32 (MT-32 / D-50). Parcial 1 = SAW o PULSE del mixer (con PW), parcial 2 = OSC 2. El FILTER es la TVF: su cutoff, resonancia, key track y envolvente cambian la forma de onda, como en el LA32. El ataque PCM se aproxima con ATTACK TRANSIENT (pestaña EXPRESIÓN).">
-            P1 = SAW/PULSE · P2 = OSC 2 · FILTER = TVF</p>
-        </fieldset>
-      )}
-      {type === 4 && (
-        <fieldset className="group"><legend>LA · PARTIALS</legend>
-          <div className="knobs">
-            <ParamKnob id={`${L}laMix`} label="WT↔DCO" size="sm" /><ParamKnob id={`${L}laRing`} label="RING" size="sm" />
-            <ParamKnob id={`${L}wtMorph`} label="WT MORPH" size="sm" />
+    <fieldset className="group synth-card synth-card--fm4" data-stage="source"><legend>OPERADORES · FM4</legend>
+      <div className="fm4-ops">
+        {[1, 2, 3, 4].map(op => (
+          <div key={op} className="fm4-op">
+            <span className="fm4-op__name">OP {op}{op === 4 ? ' · FB' : ''}</span>
+            <div className="knobs">
+              <ParamKnob id={`${L}op${op}Ratio`} label="RATIO" size="sm" /><ParamKnob id={`${L}op${op}Level`} label="LEVEL" size="sm" />
+              <ParamKnob id={`${L}op${op}Atk`} label="ATK" size="sm" /><ParamKnob id={`${L}op${op}Dec`} label="DEC" size="sm" />
+              <ParamKnob id={`${L}op${op}Sus`} label="SUS" size="sm" />
+            </div>
           </div>
-          <p className="hint" title="Parcial A = wavetable · parcial B = SAW/PULSE del mixer. Añade un ataque en ATTACK TRANSIENT (pestaña EXPRESIÓN).">A = wavetable · B = SAW/PULSE</p>
-        </fieldset>
-      )}
-      <fieldset className="group mixer-card"><legend>MIXER · OUT</legend>
-        <div className="knobs">
-          <ParamKnob id={`${L}saw`} label="SAW" size="sm" /><ParamKnob id={`${L}pulse`} label="PULSE" size="sm" />
-          {type !== 4 && type !== 7 && <><ParamKnob id={`${L}sub`} label="SUB" size="sm" /><ParamKnob id={`${L}noise`} label="NOISE" size="sm" /></>}
-          <ParamKnob id={`${L}pw`} label="PW" size="sm" /><ParamKnob id={`${L}pwmDepth`} label="PWM" size="sm" />
-          <ParamKnob id={`${L}pwmRate`} label="PWM RATE" size="sm" /><ParamKnob id={`${L}drive`} label="DRIVE" size="sm" />
-          <span className="knobs__sep" aria-hidden="true" />
-          <OutKnobs L={L} />
+        ))}
+        <div className="fm4-op fm4-op--global">
+          <span className="fm4-op__name">GLOBAL</span>
+          <div className="knobs"><ParamKnob id={`${L}fm4Fb`} label="FEEDBACK" size="sm" /><ParamKnob id={`${L}fm4Vel`} label="VEL→MOD" size="sm" /></div>
         </div>
-      </fieldset>
-      {type !== 4 && (
-        <fieldset className="group osc2-card"><legend>OSC 2 · FM · WT</legend>
-          <ParamSegmented id={`${L}osc2Wave`} label="Onda OSC 2" options={SYNTH_OSC2_WAVES} />
-          <div className="knobs">
-            <ParamKnob id={`${L}osc2`} label="OSC2" size="sm" /><ParamKnob id={`${L}osc2Det`} label="DETUNE" size="sm" />
-            <ParamKnob id={`${L}osc2Semi`} label="SEMI" size="sm" /><ParamKnob id={`${L}fmIndex`} label="FM INDEX" size="sm" />
-            <ParamKnob id={`${L}fmRatio`} label="FM RATIO" size="sm" /><ParamKnob id={`${L}wtMorph`} label="WT MORPH" size="sm" />
-          </div>
-        </fieldset>
-      )}
+      </div>
+      <p className="synth-card__hint">Moduladores: LEVEL = índice de modulación · Portadoras: LEVEL = volumen · OP 4 tiene feedback.</p>
+    </fieldset>
+  );
+}
+
+/** Layer output: DRIVE (into the filter), LEVEL, PAN and GAIN (trim after the inserts). */
+function OutCard({ L, u }: { L: string; u: OscUsage }) {
+  return (
+    <fieldset className="group synth-card synth-card--out" data-stage="out"><legend>SALIDA</legend>
+      <div className="knobs out-knobs">
+        {u.drive && <ParamKnob id={`${L}drive`} label="DRIVE" size="sm" />}
+        <ParamKnob id={`${L}vol`} label="LEVEL" size="sm" /><ParamKnob id={`${L}pan`} label="PAN" size="sm" />
+        <ParamKnob id={`${L}gain`} label="GAIN" size="sm" />
+      </div>
+    </fieldset>
+  );
+}
+
+function SourceRow({ L, layer, type, wave, u }: { L: string; layer: number; type: number; wave: number; u: OscUsage }) {
+  return (
+    <div className={`synth-source${u.ownVoice ? ' synth-source--own' : ''}`}>
+      <SourceCard L={L} type={type} u={u} />
+      {type === 3 ? <Fm4Card L={L} />
+        : type === 5 ? <Dx7Browser layer={layer} />
+        : type === 6 ? <Mt32Browser layer={layer} />
+        : <OscCard L={L} type={type} wave={wave} u={u} />}
+      <OutCard L={L} u={u} />
     </div>
   );
 }
 
-function Filter({ L }: { L: string }) {
+function Filter({ L, u }: { L: string; u: OscUsage }) {
   return (
     <>
-      <fieldset className="group filter-card"><legend>FILTER</legend>
+      <fieldset className="group filter-card" data-stage="filter"><legend><span className="stage-badge">2</span>{u.filterType ? 'FILTRO' : 'FILTRO · TVF LA32'}</legend>
         <FilterScreen L={L} />
-        <ParamSegmented id={`${L}filtType`} label="Tipo de filtro" options={SYNTH_FILTER_TYPES} />
+        {u.filterType && <ParamSegmented id={`${L}filtType`} label="Tipo de filtro" options={SYNTH_FILTER_TYPES} />}
         <div className="knobs">
           <ParamKnob id={`${L}cut`} label="CUTOFF" /><ParamKnob id={`${L}res`} label="RESO" size="sm" />
           <ParamKnob id={`${L}hpf`} label="HPF" size="sm" /><ParamKnob id={`${L}filtKT`} label="KEY TRACK" size="sm" /><ParamKnob id={`${L}velCut`} label="VEL→CUT" size="sm" />
         </div>
       </fieldset>
-      <fieldset className="group env-card"><legend>FILTER ENVELOPE</legend>
+      <fieldset className="group env-card" data-stage="filter"><legend>ENVOLVENTE DE FILTRO</legend>
         <EnvGraph ids={[`${L}fAtk`, `${L}fDec`, `${L}fSus`, `${L}fRel`]} label="Envolvente de filtro" />
         <div className="knobs">
           <ParamKnob id={`${L}filtEnv`} label="AMOUNT" size="sm" /><ParamKnob id={`${L}fAtk`} label="ATTACK" size="sm" /><ParamKnob id={`${L}fDec`} label="DECAY" size="sm" />
@@ -243,7 +269,7 @@ function Filter({ L }: { L: string }) {
 
 function AmpEnv({ L }: { L: string }) {
   return (
-    <fieldset className="group env-card"><legend>AMP ENVELOPE</legend>
+    <fieldset className="group env-card" data-stage="amp"><legend><span className="stage-badge">3</span>AMPLIFICADOR</legend>
       <EnvGraph ids={[`${L}atk`, `${L}dec`, `${L}sus`, `${L}rel`]} label="Envolvente de amplitud" />
       <div className="knobs">
         <ParamKnob id={`${L}atk`} label="ATTACK" size="sm" /><ParamKnob id={`${L}dec`} label="DECAY" size="sm" />
@@ -470,6 +496,9 @@ function SynthWorkspace({ layer, setLayer }: { layer: number; setLayer: (l: numb
   const [deck, setDeck] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const L = `L${layer + 1}_`;
+  const type = Math.round(useParamValue(`${L}synthType`));
+  const wave = Math.round(useParamValue(`${L}wave`));
+  const u = oscUsage(type, wave);
   return (
     <div className="synth-workspace">
       <div className="layer-tabs" role="tablist" aria-label="Capas del sintetizador">
@@ -477,12 +506,14 @@ function SynthWorkspace({ layer, setLayer }: { layer: number; setLayer: (l: numb
         <LayerTools layer={layer} />
       </div>
       <ModRail layer={layer} />
-      <div className={`synth-editor${expanded ? ' is-deck-expanded' : ''}`}>
-        <div className="synth-editor__row synth-editor__row--engine"><Osc L={L} /></div>
-        <div className="synth-editor__row synth-editor__row--shape">
-          <Filter L={L} />
-          <AmpEnv L={L} />
-        </div>
+      <div className={`synth-editor${expanded ? ' is-deck-expanded' : ''}${u.ownVoice ? ' synth-editor--own-voice' : ''}`}>
+        <div className="synth-editor__row synth-editor__row--engine"><SourceRow L={L} layer={layer} type={type} wave={wave} u={u} /></div>
+        {u.filter && (
+          <div className="synth-editor__row synth-editor__row--shape">
+            <Filter L={L} u={u} />
+            <AmpEnv L={L} />
+          </div>
+        )}
         <div className="synth-deck">
           <div className="tabs synth-deck__tabs" role="tablist">
             {DECK_TABS.map((t, i) => (

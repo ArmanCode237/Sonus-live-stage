@@ -1,6 +1,7 @@
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
 #include "BankLoader.h"
+#include "FileStamp.h"
 #include <fstream>
 #include <sstream>
 #include <iostream>
@@ -263,20 +264,32 @@ fs::path cachePathFor(const std::string& source){
     std::ostringstream name;name<<std::hex<<std::setw(16)<<std::setfill('0')<<h<<".npcache";
     return npnoCacheDirectory()/name.str();
 }
+// v37: OS file time (FileStamp.h), identical in the app (MinGW) and the VST3 (MSVC).
 bool cacheStamp(const std::string& path,uint64_t& length,int64_t& timestamp){
-    std::error_code ec;length=fs::file_size(path,ec);if(ec)return false;
-    timestamp=static_cast<int64_t>(fs::last_write_time(path,ec).time_since_epoch().count());
-    return !ec;
+    return fileStamp(fs::path(path),length,timestamp);
+}
+// v37 migration: caches written by earlier app builds stored the standard library's own
+// time count (MinGW). When it matches this very file the cache is accepted and its header
+// is updated in place to the OS time (8 bytes at offset 20): nothing is decoded again.
+bool stampMatches(const fs::path& cacheFile,const std::string& source,int64_t stored,int64_t current){
+    if(stored==current)return true;
+    std::error_code ec;const auto legacy=fs::last_write_time(source,ec);
+    if(ec||static_cast<int64_t>(legacy.time_since_epoch().count())!=stored)return false;
+    std::fstream io(cacheFile,std::ios::binary|std::ios::in|std::ios::out);
+    if(io){io.seekp(20);io.write(reinterpret_cast<const char*>(&current),sizeof(current));}
+    return true;
 }
 bool loadPcmCache(const std::string& source,std::vector<StrokeSample>& strokes){
     uint64_t size=0;int64_t time=0;if(!cacheStamp(source,size,time))return false;
-    std::ifstream f(cachePathFor(source),std::ios::binary);
-    if(!f && npnoCacheDirectory()!=fs::path(".cache")){f.open(fs::path(".cache")/cachePathFor(source).filename(),std::ios::binary);}
+    fs::path cacheFile=cachePathFor(source);
+    std::ifstream f(cacheFile,std::ios::binary);
+    if(!f && npnoCacheDirectory()!=fs::path(".cache")){cacheFile=fs::path(".cache")/cacheFile.filename();f.open(cacheFile,std::ios::binary);}
     if(!f)return false;
     char magic[8]{};if(!f.read(magic,8) || std::string(magic,8)!="NPCACHE5")return false;
     uint32_t version=0,count=0;uint64_t fileSize=0;int64_t fileTime=0;
     if(!cacheRead(f,version)||!cacheRead(f,fileSize)||!cacheRead(f,fileTime)||!cacheRead(f,count)||
-       version!=NPCACHE_VERSION||fileSize!=size||fileTime!=time||count!=strokes.size())return false;
+       version!=NPCACHE_VERSION||fileSize!=size||count!=strokes.size()||
+       !stampMatches(cacheFile,source,fileTime,time))return false;
     // Staging prevents a truncated cache from publishing a partially loaded bank.
     struct Record{float scale;LoopInfo loop;std::vector<int16_t> left,right;};
     std::vector<Record> records(strokes.size());
@@ -362,11 +375,13 @@ bool BankLoader::hasNpnoCache(const std::string& source){
     // "Prepared" means present in the configured SSD directory. The loader
     // still reads a legacy .cache as a compatibility fallback, but the batch
     // preparation then migrates its PCM into the chosen persistent location.
-    std::ifstream f(cachePathFor(source),std::ios::binary);
+    const fs::path cacheFile=cachePathFor(source);
+    std::ifstream f(cacheFile,std::ios::binary);
     char sign[8]{};uint32_t version=0,count=0;uint64_t fileSize=0;int64_t fileTime=0;
     return bool(f.read(sign,8)) && std::string(sign,8)=="NPCACHE5" &&
        cacheRead(f,version) && cacheRead(f,fileSize) && cacheRead(f,fileTime) && cacheRead(f,count) &&
-       version==NPCACHE_VERSION && fileSize==size && fileTime==stamp && count>0 && count<=100000;
+       version==NPCACHE_VERSION && fileSize==size && count>0 && count<=100000 &&
+       stampMatches(cacheFile,source,fileTime,stamp);
 }
 
 bool BankLoader::rebindNpnoCache(const std::string& oldSource,const std::string& newSource){

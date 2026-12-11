@@ -1,4 +1,5 @@
 #include "DecodedSampleCache.h"
+#include "FileStamp.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -43,15 +44,18 @@ std::string canonical(const std::string& s){
 // WAV below an SFZ folder invalidates its cache, including shared default_path files.
 // This is deliberately conservative rather than interpreting SFZ syntax differently
 // from the existing BankLoader parser.
-bool fingerprint(const std::string& source,uint64_t& result){
+// legacy=true: the time as earlier app builds hashed it (the standard library's own count),
+// used once to adopt caches written before v37 (see adoptLegacy).
+bool fingerprint(const std::string& source,uint64_t& result,bool legacy=false){
     std::error_code ec;
     fs::path p=canonical(source);
     if(!fs::is_regular_file(p,ec) || ec)return false;
     uint64_t h=14695981039346656037ULL;
+    // v37: OS file time (FileStamp.h): the app (MinGW) and the VST3 (MSVC) agree on it.
     auto stamp=[&](const fs::path& f)->bool{
-        std::error_code e;const uint64_t size=fs::file_size(f,e);if(e)return false;
-        const auto time=fs::last_write_time(f,e);if(e)return false;
-        const int64_t t=static_cast<int64_t>(time.time_since_epoch().count());
+        uint64_t size=0;int64_t t=0;
+        if(!fileStamp(f,size,t))return false;
+        if(legacy){std::error_code e;const auto lt=fs::last_write_time(f,e);if(e)return false;t=static_cast<int64_t>(lt.time_since_epoch().count());}
         h=stringHash(h,f.lexically_normal().generic_string());
         h=mix(h,&size,sizeof(size));h=mix(h,&t,sizeof(t));return true;
     };
@@ -82,10 +86,10 @@ bool fingerprint(const std::string& source,uint64_t& result){
                 if(deps.size()>100000)return false;
                 if(!it->is_regular_file(ec)){if(ec)return false;continue;}
                 if(lower(it->path().extension().string())!=".wav")continue;
-                const auto size=it->file_size(ec);if(ec)return false;
-                const auto time=it->last_write_time(ec);if(ec)return false;
-                deps.push_back({it->path().lexically_normal().generic_string(),
-                    {size,static_cast<int64_t>(time.time_since_epoch().count())}});
+                uint64_t size=0;int64_t time=0;
+                if(!fileStamp(it->path(),size,time))return false;
+                if(legacy){std::error_code e;const auto lt=fs::last_write_time(it->path(),e);if(e)return false;time=static_cast<int64_t>(lt.time_since_epoch().count());}
+                deps.push_back({it->path().lexically_normal().generic_string(),{size,time}});
             }
         }
         std::sort(deps.begin(),deps.end(),[](const auto& a,const auto& b){return a.first<b.first;});
@@ -267,6 +271,17 @@ Trailer readEmbedded(std::istream& f,PianoInstrument::EmbeddedSound& e){
     v.available=(flags&1)!=0;v.hasFilter=(flags&2)!=0;
     e=v;return Trailer::Valid;
 }
+// v37 migration: a header written before v37 carries the legacy fingerprint. If it matches
+// this source, the cache is still exact: its fingerprint is rewritten in place (header only).
+bool adoptLegacy(const fs::path& cacheFile,const std::string& source,int preset,Header& hdr,uint64_t current){
+    if(headerValid(hdr,current,preset))return true;
+    uint64_t legacy=0;
+    if(!fingerprint(source,legacy,true)||legacy==current||!headerValid(hdr,legacy,preset))return false;
+    hdr.fingerprint=current;
+    std::fstream io(cacheFile,std::ios::binary|std::ios::in|std::ios::out);
+    if(io){io.seekp(0);write(io,hdr);}
+    return true;
+}
 fs::path uniqueTemp(const fs::path& dest){
     const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
     const auto thread=std::hash<std::thread::id>{}(std::this_thread::get_id());
@@ -291,14 +306,16 @@ fs::path DecodedSampleCache::cachePath(const std::string& source,int sf2Preset){
 bool DecodedSampleCache::containsFresh(const std::string& source,int sf2Preset){
     if(!supports(source))return false;
     uint64_t current=0;if(!fingerprint(source,current))return false;
-    std::ifstream f(cachePath(source,sf2Preset),std::ios::binary);
-    Header hdr{};return read(f,hdr)&&headerValid(hdr,current,sf2Preset);
+    const auto file=cachePath(source,sf2Preset);
+    std::ifstream f(file,std::ios::binary);
+    Header hdr{};return read(f,hdr)&&adoptLegacy(file,source,sf2Preset,hdr,current);
 }
 bool DecodedSampleCache::load(const std::string& source,int sf2Preset,PianoInstrument& out){
     if(!supports(source))return false;
     uint64_t current=0;if(!fingerprint(source,current))return false;
-    std::ifstream f(cachePath(source,sf2Preset),std::ios::binary);
-    Header hdr{};if(!read(f,hdr)||!headerValid(hdr,current,sf2Preset))return false;
+    const auto file=cachePath(source,sf2Preset);
+    std::ifstream f(file,std::ios::binary);
+    Header hdr{};if(!read(f,hdr)||!adoptLegacy(file,source,sf2Preset,hdr,current))return false;
     std::error_code ec;const auto diskBytes=fs::file_size(cachePath(source,sf2Preset),ec);
     if(ec||diskBytes<uint64_t(sizeof(Header))+hdr.pcmBytes)return false;
     PianoInstrument stage;
@@ -365,9 +382,8 @@ bool DecodedSampleCache::rebindRelocated(const std::string& oldSource,
        !supports(newSource))return false;
     std::error_code ec;
     if(fs::is_regular_file(oldSource,ec)||!fs::is_regular_file(newSource,ec)||ec)return false;
-    uint64_t size=fs::file_size(newSource,ec);if(ec)return false;
-    auto time=fs::last_write_time(newSource,ec);if(ec)return false;
-    const int64_t stamp=static_cast<int64_t>(time.time_since_epoch().count());
+    uint64_t size=0;int64_t stamp=0;
+    if(!fileStamp(fs::path(newSource),size,stamp))return false;
     // v28.1 fingerprint for a single-file source = path + size + mtime.
     auto stampFor=[&](const std::string& path){
         uint64_t h=14695981039346656037ULL;

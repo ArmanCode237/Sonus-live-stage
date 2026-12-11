@@ -18,8 +18,10 @@
   --knob-md: calc(var(--u) * 6.4);
   --knob-lg: calc(var(--u) * 8.4);
   --radius: 7px;
-  --font: Inter, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --display: 'Cascadia Code', 'Cascadia Mono', ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  /* v36: bundled typefaces (styles/fonts.css); the system fonts are only a fallback. */
+  --font: 'Barlow Semi Condensed', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-text: 'Barlow', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --display: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --mono: var(--display);
   --ease: cubic-bezier(.2,.7,.2,1);
 }

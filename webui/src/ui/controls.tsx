@@ -1,6 +1,7 @@
 // Panel controls shared by every view. Each parameter-bound variant only needs an ID.
-import { memo, useRef, type ReactNode } from 'react';
-import { formatValue, fromNorm, toNorm, type ParamSpec } from '../params/spec';
+import { memo, useRef, useState, type ReactNode } from 'react';
+import { formatValue, fromNorm, quantize, stepValue, toNorm, type ParamSpec } from '../params/spec';
+import { ValueReadout } from './ValueReadout';
 import { useParam } from '../store/hooks';
 import { useMapAttrs, type MapAttrs } from '../store/mappings';
 
@@ -154,29 +155,33 @@ export interface FaderViewProps {
 const LADDER_SEGMENTS = 16;
 export const FaderView = memo(function FaderView({ label, value, spec, onChange, drawbar, format, color, ladder, mapAttrs }: FaderViewProps) {
   const track = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
   const ready = spec !== undefined && value !== undefined;
   const norm = ready ? toNorm(spec, value) : 0;
-  const fromPointer = (clientY: number) => {
+  // v36: the pointer lands on whole readout units (Shift = the readout's last digit).
+  const fromPointer = (clientY: number, fine: boolean) => {
     const el = track.current;
     if (!el || !spec) return;
     const r = el.getBoundingClientRect();
     let n = (clientY - r.top) / r.height;
     if (!drawbar) n = 1 - n;
-    onChange(fromNorm(spec, n));
+    const next = quantize(spec, fromNorm(spec, n), fine);
+    if (next !== value) onChange(next);
   };
   const onPointerDown = (e: React.PointerEvent) => {
     if (!ready) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    fromPointer(e.clientY);
+    fromPointer(e.clientY, e.shiftKey);
   };
-  const onPointerMove = (e: React.PointerEvent) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) fromPointer(e.clientY); };
+  const onPointerMove = (e: React.PointerEvent) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) fromPointer(e.clientY, e.shiftKey); };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!ready) return;
-    const dir = { ArrowUp: drawbar ? -1 : 1, ArrowDown: drawbar ? 1 : -1 }[e.key];
-    if (!dir) return;
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); setEditing(true); return; }
+    const steps = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (!steps) return;
     e.preventDefault();
-    if (spec.step) onChange(Math.min(spec.max, Math.max(spec.min, value + dir * spec.step)));
-    else onChange(fromNorm(spec, norm + dir * 0.02));
+    const next = stepValue(spec, value, (drawbar ? -1 : 1) * steps, e.shiftKey);
+    if (next !== value) onChange(next);
   };
   const text = !ready ? '—' : format ? format(value) : formatValue(spec, value);
   const pos = 1 - norm;
@@ -210,7 +215,8 @@ export const FaderView = memo(function FaderView({ label, value, spec, onChange,
         <div className="fader__cap" style={{ top: drawbar ? `calc(${norm} * (100% - 28px))` : `${pos * 100}%` }} />
       </div>
       </div>
-      <output className="fader__value">{text}</output>
+      <ValueReadout className="fader__value" label={label} text={text} spec={spec} value={value} format={format}
+        onCommit={onChange} editing={editing} setEditing={setEditing} />
     </div>
   );
 });

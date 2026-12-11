@@ -1,0 +1,39 @@
+/* v36 value readouts (knobs, faders, steppers). A small recessed LCD under each control:
+   the number in the display face (tabular figures, so it does not jump while turning),
+   the unit smaller and dimmed. A readout that accepts typing lights its edge on hover;
+   while typing it becomes a field with the theme's selection colour. Colours come from
+   the theme tokens, so STAGE and STUDIO keep their own palette. */
+.knob__value, .fader__value, .stepper__value {
+  display: inline-flex; align-items: baseline; justify-content: center; gap: .32em;
+  box-sizing: border-box; min-width: 6.4ch; padding: 2px 6px 1px;
+  font: 600 var(--fs-xs)/1.3 var(--display);
+  font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  color: var(--oled); white-space: nowrap;
+  background: linear-gradient(180deg, var(--value-bg), color-mix(in srgb, var(--value-bg) 90%, #fff));
+  border: 1px solid var(--value-edge); border-radius: 5px;
+  box-shadow: inset 0 1px 3px #000c, 0 1px 0 #ffffff14;
+  transition: border-color .12s var(--ease), box-shadow .12s var(--ease);
+}
+.value__num { font-weight: 650; }
+.value__unit { font-size: .8em; font-weight: 500; letter-spacing: 0; color: var(--oled-dim); }
+
+.knob__value.is-editable, .fader__value.is-editable { cursor: text; }
+.knob__value.is-editable:hover, .fader__value.is-editable:hover {
+  border-color: color-mix(in srgb, var(--select-edge) 75%, transparent);
+  box-shadow: inset 0 1px 3px #000c, 0 0 0 2px color-mix(in srgb, var(--select-edge) 22%, transparent);
+}
+
+/* Typing a value */
+input.value-entry {
+  display: block; min-width: 7.5ch; margin: 0; text-align: center;   /* width: from the text (ValueReadout) */
+  color: #fff; caret-color: var(--select-edge); outline: none; cursor: text;
+  border-color: var(--select-edge);
+  box-shadow: inset 0 1px 3px #000c, 0 0 0 2px color-mix(in srgb, var(--select-edge) 32%, transparent);
+}
+input.value-entry::selection { color: #fff; background: color-mix(in srgb, var(--select-edge) 60%, transparent); }
+input.value-entry.is-invalid { border-color: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 35%, transparent); animation: value-shake .24s; }
+@keyframes value-shake { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@media (prefers-reduced-motion: reduce) { input.value-entry.is-invalid { animation: none; } }
+
+/* Labels: the condensed interface face reads better with a little more air. */
+.knob__label, .fader__label { font-family: var(--font); font-weight: 700; letter-spacing: .07em; }

@@ -456,7 +456,7 @@ button.list__main:hover,.browser__item:hover:not(:disabled){background:var(--sur
 
 /* --- OLED screens (all displays) --- */
 .lcd{padding:10px 13px;background:var(--oled-glass);border:1px solid #192426;border-radius:4px;color:var(--oled-text);
-  box-shadow:inset 0 0 24px #000a,0 0 0 1px #46605b,0 0 0 4px #0b1114,0 0 0 5px #313c40;font-family:'Cascadia Mono',ui-monospace,'SF Mono',Menlo,'Consolas',monospace}
+  box-shadow:inset 0 0 24px #000a,0 0 0 1px #46605b,0 0 0 4px #0b1114,0 0 0 5px #313c40;font-family:var(--display)}
 .lcd__bar{margin:0 0 4px;padding:0;background:none;border-radius:0;display:flex;justify-content:space-between;gap:10px;
   font:700 11px/1.2 var(--display);letter-spacing:.08em;color:var(--oled-meta)}
 .lcd__bar b{color:var(--oled-strong)}

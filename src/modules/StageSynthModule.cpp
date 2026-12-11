@@ -43,7 +43,10 @@ float SingleSynthLayer::readWavetable(int idx, double phase, double step) const 
     const float fraction = float(p - std::floor(p));
     // Prevent harmonics above Nyquist at high pitches, smoothly crossfade mips.
     const float maxHarmonics = 0.45f / std::max(0.00001f,float(step));
-    const float lod = std::clamp(std::log2(128.f/std::max(1.f,maxHarmonics)),0.f,7.f);
+    // v37: +1 level, so neither crossfaded mip carries harmonics above the limit (the lower
+    // level used to hold up to twice as many and folded back). With the 2x oscillators the
+    // limit is ~43 kHz, so the audible band keeps every harmonic up to ~21 kHz.
+    const float lod = std::clamp(std::log2(128.f/std::max(1.f,maxHarmonics)) + 1.f,0.f,7.f);
     const int a=int(lod), b=std::min(7,a+1);
     const float amount=lod-a;
     const auto linear=[&](int mip){return wt.mip[mip][index]*(1.f-fraction)+wt.mip[mip][next]*fraction;};
@@ -337,6 +340,7 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
         target->phase2 = (lcgNext(seed) & 0xFFFF) / 65536.0;
         target->phase3 = (lcgNext(seed) & 0xFFFF) / 65536.0;
         target->phaseSub = target->phase1;
+        target->osDecimator.reset();   // v37: no oscillator history from the previous note
         for (auto& h : target->hyperPhase) { seed = lcgNext(seed); h = (seed & 0xFFFF) / 65536.0; }
 
         // Analog character: a fixed per-note offset plus a slow random walk (see renderLayer).
@@ -690,9 +694,26 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
             // v32.4: exp2 only while vibrato / slide move the pitch (it ran per sample, per voice).
             const float perfSemis = vibCents / 100.f + v.slidePitch;
             const double performanceRatio = bendRatio * (std::abs(perfSemis) > 1e-6f ? std::exp2(perfSemis / 12.f) : 1.f) * v.driftRatio;
-            const double inc = std::clamp(v.freq * v.detuneMult * pitchLfo * performanceRatio * v.modPitchMul / sr,
+            const double incFull = std::clamp(v.freq * v.detuneMult * pitchLfo * performanceRatio * v.modPitchMul / sr,
                                           0.0000001, 0.45);
-            const double inc2 = std::clamp(inc * osc2Ratio, 0.0000001, 0.45);
+            const double inc2Full = std::clamp(incFull * osc2Ratio, 0.0000001, 0.45);
+            // v37: the oscillators run at twice the sample rate (two sub-samples, half the phase
+            // step) and a per-voice half-band decimator (63 taps, -92 dB above 30 kHz) brings
+            // them back. Band-limited edges, sync, saturation, FM sidebands, additive partials,
+            // wavetables and LA32 no longer fold back into the audible band (see
+            // tests/v37_synth_alias.cpp). Noise is drawn once per output sample, so its colour
+            // and the pink filter keep their 1x tuning.
+            const float noiseNow = lcgFloat(v.noiseSeed);
+            float pinkNow = 0.f;
+            if (synthesisType == 0 && cfg.waveType == 34) {
+                v.pink[0] = .99765f * v.pink[0] + noiseNow * .0990460f;
+                v.pink[1] = .96300f * v.pink[1] + noiseNow * .2965164f;
+                v.pink[2] = .57000f * v.pink[2] + noiseNow * 1.0526913f;
+                pinkNow = (v.pink[0] + v.pink[1] + v.pink[2] + noiseNow * .1848f) * .16f;
+            }
+            float oscOs[2];
+            for (int os = 0; os < 2; ++os) {
+            const double inc = incFull * .5, inc2 = inc2Full * .5;
             auto saw = [this](double phase, double step) -> float {
                 return naiveSaw(phase) - polyBLEP(phase, step);
             };
@@ -750,7 +771,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     break;
                 }
                 case 5:
-                    osc = lcgFloat(v.noiseSeed) * 0.55f;
+                    osc = noiseNow * 0.55f;
                     break;
                 case 6:
                     osc = readWavetable(cfg.wavetableIdx, v.phase1, inc);
@@ -794,7 +815,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     const float sub = pulse(v.phaseSub, inc * 0.5, 0.50f);
                     osc = analogNorm * (sawLevel * saw(v.phase1, inc) +
                         pulseLevel * pulse(v.phase1, inc, pw) +
-                        subLevel * sub + noiseLevel * lcgFloat(v.noiseSeed));
+                        subLevel * sub + noiseLevel * noiseNow);
                     break;
                 }
                 case 9: { // Jupiter style: same DCO + independently tunable second oscillator
@@ -804,7 +825,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     osc = analogNorm * (sawLevel * saw(v.phase1, inc) +
                         pulseLevel * pulse(v.phase1, inc, pw) +
                         subLevel * pulse(v.phaseSub, inc * 0.5, 0.50f) +
-                        noiseLevel * lcgFloat(v.noiseSeed) + osc2Level * oscB);
+                        noiseLevel * noiseNow + osc2Level * oscB);
                     v.phase2 += inc2;
                     if (v.phase2 >= 1.0) v.phase2 -= std::floor(v.phase2);
                     break;
@@ -864,7 +885,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     const float p = float(v.phase1);
                     if (cfg.waveType == 29) {
                         // Bend the phase so a cosine becomes a saw; corner softened at high notes.
-                        const float amount = dcw * std::clamp(1.f - float(inc) * 6.f, 0.f, 1.f);
+                        const float amount = dcw * std::clamp(1.f - float(incFull) * 6.f, 0.f, 1.f);   // 1x timbre
                         const float d = .5f - .47f * amount;
                         const float w = p < d ? p * (.5f / d) : .5f + (p - d) * (.5f / (1.f - d));
                         osc = -fastCos(2.f * PI_F * w) * .8f;
@@ -883,7 +904,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     const float o3 = saw(v.phase3, inc3);
                     const float norm = 1.f / std::max(1.f, sawLevel + osc2Level + subLevel + noiseLevel);
                     osc = norm * (sawLevel * saw(v.phase1, inc) + osc2Level * o2 + subLevel * o3 +
-                                  noiseLevel * lcgFloat(v.noiseSeed));
+                                  noiseLevel * noiseNow);
                     v.phase2 += inc2; if (v.phase2 >= 1.0) v.phase2 -= std::floor(v.phase2);
                     v.phase3 += inc3; if (v.phase3 >= 1.0) v.phase3 -= std::floor(v.phase3);
                     break;
@@ -903,14 +924,9 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     osc = sum * .30f;
                     break;
                 }
-                case 34: { // Pink noise (Kellet economy filter)
-                    const float w = lcgFloat(v.noiseSeed);
-                    v.pink[0] = .99765f * v.pink[0] + w * .0990460f;
-                    v.pink[1] = .96300f * v.pink[1] + w * .2965164f;
-                    v.pink[2] = .57000f * v.pink[2] + w * 1.0526913f;
-                    osc = (v.pink[0] + v.pink[1] + v.pink[2] + w * .1848f) * .16f;
+                case 34: // Pink noise (Kellet economy filter, updated once per output sample)
+                    osc = pinkNow;
                     break;
-                }
                 case 35: { // 8-bit pulse: duty quantised to 12.5 / 25 / 50 / 75 %
                     static constexpr float duties[4] = {.125f, .25f, .5f, .75f};
                     osc = pulse(v.phase1, inc, duties[std::clamp(int(basePW * 4.f), 0, 3)]) * .7f;
@@ -947,7 +963,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                 // LA32: partial 1 = mixer (SAW or PULSE, PW), partial 2 = OSC 2 (ratio,
                 // level, wave), RING = ring modulation. The TVF cutoff (filter section and
                 // its envelope, per voice) drives the LA32 waveform; the filter is bypassed.
-                const float hz = float(inc) * sr;
+                const float hz = float(incFull) * sr;            // the note's real frequency
                 const float waveLen = 1.f / std::max(float(inc), 1e-6f);
                 const float cutoffLa = std::clamp(128.f + 16.f * std::log2(std::max(v.cutoffSmooth, 1.f) / std::max(hz, 1.f)), 0.f, 255.f);
                 const float pulseFactor = std::clamp(pw <= .5f ? pw : 1.f - pw, .126f, .5f);
@@ -992,6 +1008,10 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
             if (v.phase1 >= 1.0) v.phase1 -= std::floor(v.phase1);
             v.phaseSub += inc * 0.5;
             if (v.phaseSub >= 1.0) v.phaseSub -= std::floor(v.phaseSub);
+            oscOs[os] = osc;
+            }
+            const double inc = incFull;
+            const float osc = v.osDecimator.process(oscOs[0], oscOs[1]);
 
             // Per-note filter: recalculate expensive frequency coefficients at 1/16th
             // audio rate; run the actual filter at full sample rate.

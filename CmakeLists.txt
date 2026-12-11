@@ -382,6 +382,11 @@ if(STAGE_BUILD_SAMPLE_TESTS)
   target_include_directories(LiveStageSynthEnginesCheck PRIVATE src src/core src/dsp)
   target_link_libraries(LiveStageSynthEnginesCheck PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME synth_engines_v31 COMMAND LiveStageSynthEnginesCheck)
+  # v37: synth oscillators at 2x + half-band decimator (aliasing limits per engine).
+  add_executable(LiveStageSynthAliasCheck tests/v37_synth_alias.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageSynthAliasCheck PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageSynthAliasCheck PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME synth_alias_v37 COMMAND LiveStageSynthAliasCheck)
   # v31: MIDI learn ignores the mod wheel, sustain pedal and channel-mode CCs.
   add_executable(LiveStageMidiLearnCheck tests/v31_midi_learn_reserved.cpp
     src/control/ControlMappings.cpp src/control/ParamValueReader.cpp)

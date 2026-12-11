@@ -59,6 +59,34 @@ struct SynthEnvelope {
     float releaseSec = 0.3f;
 };
 
+// v37: 2x -> 1x half-band decimator for a voice's oscillator (63-tap Kaiser half-band,
+// beta 9: flat to 20 kHz within 0.01 dB, -92 dB from 30 kHz, i.e. everything that would fold
+// into the audible band). Only the 16 symmetric pairs and the centre tap are non-zero.
+struct OsHalfbandDecimator {
+    static constexpr int K = 16;
+    float even[2 * 2 * K]{};   // last 32 second sub-samples, stored twice (contiguous window)
+    float odd[K]{};            // first sub-samples, for the centre tap (15 outputs back)
+    int we = 0, wo = 0;
+    inline float process(float s0, float s1) {
+        static constexpr float h[K] = {
+            -9.389310007e-06f, 5.675717155e-05f, -1.759721180e-04f, 4.232286690e-04f,
+            -8.778709210e-04f, 1.645846552e-03f, -2.863517431e-03f, 4.703943371e-03f,
+            -7.390471621e-03f, 1.122838447e-02f, -1.668022648e-02f, 2.455424234e-02f,
+            -3.653117457e-02f, 5.697131625e-02f, -1.019614888e-01f, 3.169068980e-01f};
+        static constexpr float centre = 4.999989889e-01f;
+        we = (we == 0 ? 2 * K - 1 : we - 1);
+        even[we] = even[we + 2 * K] = s1;
+        odd[wo] = s0;
+        const float delayed = odd[(wo + K - 1) & (K - 1)];
+        wo = (wo == 0 ? K - 1 : wo - 1);
+        const float* w = even + we;             // w[0] newest ... w[31] oldest
+        float y = centre * delayed;
+        for (int k = 0; k < K; ++k) y += h[k] * (w[k] + w[2 * K - 1 - k]);
+        return y;
+    }
+    void reset() { *this = OsHalfbandDecimator{}; }
+};
+
 struct SynthPolyVoice {
     bool active = false;
     int  rawKey = 0;
@@ -93,6 +121,7 @@ struct SynthPolyVoice {
     // Last rendered oscillator contribution, for a bounded click-free
     // continuation if all voice slots are occupied during a new NoteOn.
     float lastOutputL = 0.0f, lastOutputR = 0.0f;
+    OsHalfbandDecimator osDecimator;   // v37: 2x oscillators
     float stealCarryL = 0.0f, stealCarryR = 0.0f;
     int stealFrames = 0, stealTotal = 0;
     float detuneMult = 1.0f;

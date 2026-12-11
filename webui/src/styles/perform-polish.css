@@ -7,7 +7,7 @@
   display:block;flex:0 1 auto;height:1em;max-width:100%;min-width:0;
   overflow:visible;shape-rendering:crispEdges;filter:drop-shadow(0 0 2px color-mix(in srgb,var(--oled-text) 42%,transparent));
 }
-.view--main .pixel-text--fallback{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Cascadia Mono',ui-monospace,'SF Mono',Menlo,'Consolas',monospace}
+.view--main .pixel-text--fallback{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--display)}
 
 /* Engraved frame, subtle matrix over the glass, distinct live readout. */
 .view--main .lcd{

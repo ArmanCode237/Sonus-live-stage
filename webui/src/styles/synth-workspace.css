@@ -66,46 +66,13 @@
 /* ---------- editor ---------- */
 .synth-editor { grid-area: editor; display: grid; grid-template-rows: auto auto minmax(132px, 1fr); gap: 8px; min-width: 0; min-height: 0; }
 .synth-editor__row { min-width: 0; }
-.synth-editor__row--engine > .editor-grid { grid-template-columns: minmax(250px, 1fr) max-content max-content; gap: 8px; align-items: stretch; }
-.synth-editor__row--engine > .editor-grid:has(> :nth-child(2):last-child) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-.synth-editor__row--engine > .editor-grid:has(> :nth-child(4)) { grid-template-columns: minmax(230px, 1fr) minmax(110px, .45fr) max-content max-content; }
-/* DX7 / MT-32 in the engine row: compact (the full browser lives in the library overlay) */
-.synth-editor__row--engine .group--wide { grid-column: auto; }
-.synth-editor__row--engine .dx7 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 6px 8px; }
-.synth-editor__row--engine .dx7 > .dx7__lcd { padding: 5px 10px; }
-.synth-editor__row--engine .dx7 > .dx7__lcd .lcd__bar { margin-bottom: 2px; padding-bottom: 2px; }
-.synth-editor__row--engine .dx7 > :not(.dx7__lcd):not(.dx7__bar):not(input) { grid-column: 1 / -1; }
-.synth-editor__row--engine .dx7 > .hint { display: none; }
-.synth-editor__row--engine .dx7 .dx7__voices { max-height: 58px; overflow: auto; scrollbar-width: thin; }
-.synth-editor__row--engine .dx7 .mt32__missing { max-height: 74px; overflow: auto; }
 .synth-editor__row--shape { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
 .synth-editor .group { gap: 6px; padding: 8px 10px; min-inline-size: 0; min-width: 0; }
 .synth-editor .group > legend { padding: 0 4px; }
 .synth-editor .knobs { gap: 6px 10px; }
 .synth-editor .env-graph { max-width: none; height: 44px; margin: 0; }
 
-/* engine card: selects stacked (their values speak for themselves), screen beside them,
-   output knobs at the end when the engine has no MIXER card */
-.synth-editor .engine-card { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(110px, 1.15fr); grid-auto-rows: auto; align-items: center; gap: 4px 8px; }
-.synth-editor .engine-card:has(> .out-knobs) { grid-template-columns: minmax(100px, 1fr) minmax(110px, 1.15fr) auto; }
-.engine-card > .field { grid-column: 1; min-width: 0; }
-.engine-card > .field select { font-size: 11px; padding-inline: 6px 2px; letter-spacing: 0; }
-.engine-card > .field > .field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.engine-card > .synth-screen { grid-column: 2; grid-row: 1 / span 2; align-self: stretch; }
-.engine-card > .synth-screen .synth-screen__svg { flex: 1 1 0; height: 0; min-height: 50px; }
-.engine-card > .out-knobs { grid-column: 3; grid-row: 1 / span 2; }
-.engine-card > .hint { grid-column: 1 / -1; margin: 0; font-size: 10.5px; }
-
-/* mixer + output: one row of knobs, the card is as wide as its knobs */
-.synth-editor .mixer-card .knobs { flex-wrap: nowrap; }
 .knobs__sep { align-self: stretch; width: 1px; margin: 0 2px; background: var(--line); }
-.out-knobs { flex-wrap: nowrap; }
-.mixer-card .out-knobs { display: contents; }
-/* OSC 2: waveform buttons on the same line as the knobs when there is room */
-.synth-editor .osc2-card { flex-direction: row; flex-wrap: nowrap; align-items: center; }
-.synth-editor .osc2-card > .segmented { flex: none; flex-direction: column; gap: 3px; }
-.synth-editor .osc2-card > .knobs { flex: 1 1 auto; flex-wrap: nowrap; }
-.synth-editor__row--engine .knobs { gap: 4px 6px; }
 /* filter: response screen with the type grid beside it, knobs below */
 .synth-editor .filter-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 6px 8px; }
 .filter-card > .synth-screen .synth-screen__svg { flex: 1 1 0; height: 0; min-height: 50px; }
@@ -184,12 +151,6 @@
   .patch-bar__lcd { flex-basis: 260px; }
 }
 @container console (max-width: 1400px) {
-  .synth-editor__row--engine > .editor-grid { grid-template-columns: minmax(200px, .72fr) max-content minmax(0, 1fr); }
-  .synth-editor .mixer-card .knobs { gap: 4px; }
-  .synth-editor__row--engine > .editor-grid:has(> :nth-child(4)) { grid-template-columns: minmax(170px, .6fr) minmax(110px, .4fr) max-content minmax(0, 1fr); }
-  .synth-editor .osc2-card { flex-wrap: wrap; align-content: center; }
-  .synth-editor .osc2-card > .segmented { flex-direction: row; }
-  .synth-editor .osc2-card > .knobs { flex-wrap: wrap; }
 }
 @container console (max-width: 1280px) {
   .synth-workspace { grid-template-columns: 128px minmax(0, 1fr); }
@@ -214,3 +175,71 @@
   .patch-bar .knob__value { display: none; }
   .synth-editor .group { padding: 6px 9px; gap: 4px; }
 }
+
+/* ====================================================================== v37 editor
+   Signal flow, colour per stage: 1 FUENTE / OSCILADOR (amber) → SALIDA → 2 FILTRO (cyan)
+   → 3 AMPLIFICADOR (green); modulation stays violet (rail, LFO deck). Every card shows only
+   the controls its engine / waveform reads (views/synth/oscUsage.ts). */
+.synth-editor [data-stage="source"] { --stage: #ffb02e; }
+.synth-editor [data-stage="filter"] { --stage: var(--cyan, #4fc3e8); }
+.synth-editor [data-stage="amp"] { --stage: #4fe3a1; }
+.synth-editor [data-stage="out"] { --stage: var(--line-hi, #646b72); }
+/* the card keeps its metal finish; the stage colour is a top edge and a faint glow */
+.synth-editor .group[data-stage] { border-top-color: color-mix(in srgb, var(--stage) 80%, transparent);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--stage) 70%, transparent), inset 0 26px 30px -26px color-mix(in srgb, var(--stage) 22%, transparent); }
+.synth-editor .group[data-stage] > legend { color: color-mix(in srgb, var(--stage) 55%, #fff); }
+.stage-badge { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-right: 6px; border-radius: 50%;
+  font: 800 10px/1 var(--display); color: #000; background: var(--stage, var(--label)); }
+
+/* row 1: FUENTE · OSCILADOR · SALIDA */
+.synth-source { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.7fr) auto; gap: 8px; align-items: stretch; min-width: 0; }
+.synth-source:not(:has(> :nth-child(3))) { grid-template-columns: minmax(0, 1fr) auto; }
+.synth-card__hint { margin: 0; font: 500 10.5px/1.3 var(--font-text, var(--font)); color: var(--muted); }
+
+.synth-card--source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 1.1fr); gap: 6px 10px; align-content: start;
+  grid-template-areas: "engines engines" "hint hint" "pick screen"; }
+.synth-card--source > .segmented { grid-area: engines; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+.synth-card--source > .segmented .segmented__item { min-height: 22px; padding: 0 4px; font-size: 10px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.synth-card--source > .synth-card__hint { grid-area: hint; }
+.synth-card__pickers { grid-area: pick; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
+.synth-card__pickers .field__label { font-size: 9.5px; }
+.synth-card__pickers select { width: 100%; }
+.synth-card--source > .synth-screen { grid-area: screen; align-self: stretch; }
+.synth-card--source > .synth-screen .synth-screen__svg { flex: 1 1 0; height: 0; min-height: 56px; }
+.synth-card--source:not(:has(.synth-screen)) { grid-template-areas: "engines engines" "hint hint" "pick pick"; }
+.synth-card--source:not(:has(.synth-card__pickers > *)) { grid-template-areas: "engines engines" "hint hint" "screen screen"; }
+.synth-card--source:not(:has(.synth-card__pickers > *)) .synth-card__pickers { display: none; }
+/* with no OSCILADOR card (SAW, SINE…), the screen uses the room */
+.synth-source:not(:has(> :nth-child(3))) .synth-card--source { grid-template-columns: minmax(220px, .8fr) minmax(0, 1.4fr); }
+
+/* OSCILADOR: labelled clusters side by side */
+.osc-clusters { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: flex-start; }
+.osc-cluster { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 12px; border-left: 1px solid var(--line); }
+.osc-cluster:first-child { padding-left: 0; border-left: 0; }
+.osc-cluster__title { font: 800 9.5px/1 var(--font); letter-spacing: .16em; color: color-mix(in srgb, #ffb02e 60%, var(--label)); }
+.osc-cluster .knobs { flex-wrap: nowrap; gap: 4px 8px; align-items: flex-end; }
+.osc-cluster .segmented { flex-direction: column; gap: 3px; align-self: center; }
+.osc-cluster .segmented__item { min-height: 20px; padding: 0 7px; font-size: 10px; }
+
+/* FM4: four operators + global in one table */
+.fm4-ops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, .7fr); gap: 6px; }
+.fm4-op { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 6px 2px; border: 1px solid var(--line); border-radius: 6px; background: #0003; }
+.fm4-op__name { font: 800 10px/1 var(--display); letter-spacing: .1em; color: color-mix(in srgb, #ffb02e 60%, var(--label)); }
+.fm4-op .knobs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; justify-items: center; }
+.fm4-op--global .knobs { grid-template-columns: minmax(0, 1fr); }
+.fm4-op .knob--sm { min-width: 0; }
+.fm4-op .knob__label { font-size: 9px; letter-spacing: .04em; }
+
+/* SALIDA: compact 2 x 2 */
+.synth-card--out .out-knobs { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 8px; justify-items: center; }
+
+/* DX7 / MT-32: no filter / envelope cards (the voice brings its own); the cartridge list
+   takes their room instead of a 58 px strip. */
+.synth-editor--own-voice { grid-template-rows: minmax(0, 1.7fr) minmax(150px, 1fr); }
+.synth-source > .group--wide { grid-column: auto; }     /* DX7 / MT-32 card: one column, SALIDA beside it */
+.synth-editor--own-voice > .synth-editor__row--engine { min-height: 0; }
+.synth-source--own { height: 100%; min-height: 0; }
+.synth-source--own > .dx7 { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.synth-source--own .dx7 .dx7__voices { flex: 1 1 auto; min-height: 60px; max-height: none; overflow: auto; scrollbar-width: thin; }
+.synth-source--own .dx7 .mt32__missing { overflow: auto; }
+.synth-source--own .dx7 > .hint { display: block; margin: 0; font-size: 10.5px; }
