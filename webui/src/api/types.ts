@@ -187,6 +187,12 @@ export interface CacheUsage {
   freeBytes: number;
 }
 
+/** v37: one table of the synth's wavetable bank. frames > 1: imported Vital table (MORPH = position). */
+export interface WavetableInfo { name: string; custom: boolean; source: string; frames: number; size: number }
+/** v39 OSC screen query (see api.synthWavetablePreview). */
+export interface WavetablePreviewQuery { index: number; position: number; spec?: number; specAmt?: number; dist?: number; distAmt?: number; distPhase?: number; stack?: number }
+export interface WavetablePreview { ok: boolean; name: string; frames: number; points: number[]; harmonics?: number[]; stack?: number[][] }
+
 /** A DX7 32-voice cartridge (factory = Dexed banks, user = imported .syx). */
 export interface Dx7Bank { id: string; name: string; source: 'factory' | 'user'; voices: string[] }
 

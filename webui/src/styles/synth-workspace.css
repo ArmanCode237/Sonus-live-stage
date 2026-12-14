@@ -192,13 +192,13 @@
   font: 800 10px/1 var(--display); color: #000; background: var(--stage, var(--label)); }
 
 /* row 1: FUENTE · OSCILADOR · SALIDA */
-.synth-source { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.7fr) auto; gap: 8px; align-items: stretch; min-width: 0; }
+.synth-source { display: grid; grid-template-columns: minmax(236px, .72fr) minmax(0, 2fr) auto; gap: 8px; align-items: stretch; min-width: 0; }
 .synth-source:not(:has(> :nth-child(3))) { grid-template-columns: minmax(0, 1fr) auto; }
 .synth-card__hint { margin: 0; font: 500 10.5px/1.3 var(--font-text, var(--font)); color: var(--muted); }
 
 .synth-card--source { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 1.1fr); gap: 6px 10px; align-content: start;
   grid-template-areas: "engines engines" "hint hint" "pick screen"; }
-.synth-card--source > .segmented { grid-area: engines; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+.synth-card--source > .segmented { grid-area: engines; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
 .synth-card--source > .segmented .segmented__item { min-height: 22px; padding: 0 4px; font-size: 10px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .synth-card--source > .synth-card__hint { grid-area: hint; }
 .synth-card__pickers { grid-area: pick; display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
@@ -222,24 +222,186 @@
 .osc-cluster .segmented__item { min-height: 20px; padding: 0 7px; font-size: 10px; }
 
 /* FM4: four operators + global in one table */
-.fm4-ops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, .7fr); gap: 6px; }
-.fm4-op { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 6px 2px; border: 1px solid var(--line); border-radius: 6px; background: #0003; }
-.fm4-op__name { font: 800 10px/1 var(--display); letter-spacing: .1em; color: color-mix(in srgb, #ffb02e 60%, var(--label)); }
-.fm4-op .knobs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 4px; justify-items: center; }
-.fm4-op--global .knobs { grid-template-columns: minmax(0, 1fr); }
-.fm4-op .knob--sm { min-width: 0; }
-.fm4-op .knob__label { font-size: 9px; letter-spacing: .04em; }
 
 /* SALIDA: compact 2 x 2 */
 .synth-card--out .out-knobs { display: grid; grid-template-columns: repeat(2, auto); gap: 4px 8px; justify-items: center; }
 
-/* DX7 / MT-32: no filter / envelope cards (the voice brings its own); the cartridge list
-   takes their room instead of a 58 px strip. */
-.synth-editor--own-voice { grid-template-rows: minmax(0, 1.7fr) minmax(150px, 1fr); }
-.synth-source > .group--wide { grid-column: auto; }     /* DX7 / MT-32 card: one column, SALIDA beside it */
-.synth-editor--own-voice > .synth-editor__row--engine { min-height: 0; }
-.synth-source--own { height: 100%; min-height: 0; }
-.synth-source--own > .dx7 { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-.synth-source--own .dx7 .dx7__voices { flex: 1 1 auto; min-height: 60px; max-height: none; overflow: auto; scrollbar-width: thin; }
-.synth-source--own .dx7 .mt32__missing { overflow: auto; }
-.synth-source--own .dx7 > .hint { display: block; margin: 0; font-size: 10.5px; }
+/* DX7 / MT-32: no filter / envelope cards (the voice brings its own). v39: the voice card is
+   a compact strip (LCD, step, search) and its list opens over the editor (VoicePopover.tsx),
+   so the deck below — EDITOR DX7 / EDITOR MT-32 — gets every remaining pixel. */
+.synth-editor--own-voice { grid-template-rows: auto minmax(0, 1fr); }
+
+/* ====================================================================== v38 hardware look
+   References: classic poly synths / modern soft-synth panels. Wood end cheeks around the
+   instrument, screwed metal cards, a large glowing oscillator display and slider envelopes. */
+.view--synth-v324 { --cheek: 13px; padding-inline: calc(var(--cheek) + 6px);
+  background:
+    linear-gradient(90deg, #0008, transparent 3px, transparent calc(var(--cheek) - 3px), #000a) left / var(--cheek) 100% no-repeat,
+    linear-gradient(90deg, #000a, transparent 3px, transparent calc(var(--cheek) - 3px), #0008) right / var(--cheek) 100% no-repeat,
+    repeating-linear-gradient(176deg, #5a3218 0 3px, #6e3d1d 3px 7px, #4c2913 7px 9px, #64371a 9px 14px) left / var(--cheek) 100% no-repeat,
+    repeating-linear-gradient(184deg, #5a3218 0 3px, #6e3d1d 3px 7px, #4c2913 7px 9px, #64371a 9px 14px) right / var(--cheek) 100% no-repeat;
+  border-radius: 6px; }
+
+/* screws in the corners of every editor card */
+.synth-editor .group[data-stage] { position: relative; }
+.synth-editor .group[data-stage]::after { content: ""; position: absolute; inset: 5px; pointer-events: none; z-index: 0;
+  --screw: radial-gradient(circle at 45% 40%, #9aa1a8 0 1.2px, #3b4046 1.8px 2.6px, #0009 3px, transparent 3.4px);
+  background: var(--screw) left top / 7px 7px no-repeat, var(--screw) right top / 7px 7px no-repeat,
+    var(--screw) left bottom / 7px 7px no-repeat, var(--screw) right bottom / 7px 7px no-repeat; opacity: .8; }
+.synth-editor .group[data-stage] > * { position: relative; z-index: 1; }
+/* silkscreen legends: printed lettering with a rule */
+.synth-editor .group[data-stage] > legend { letter-spacing: .2em; text-shadow: 0 1px 0 #000a; }
+.osc-cluster__title { display: flex; align-items: center; gap: 6px; }
+.osc-cluster__title::after { content: ""; flex: 1 1 auto; min-width: 8px; height: 1px; background: color-mix(in srgb, #ffb02e 35%, var(--line)); }
+
+/* OSCILADOR: big display on the left, the knob clusters beside it */
+.synth-card--osc { display: grid; grid-template-columns: minmax(180px, 1fr) auto; gap: 8px 12px; align-items: stretch; }
+.synth-card--osc-solo { grid-template-columns: minmax(0, 1fr); }
+.synth-card--osc > .synth-screen { min-height: 0; }
+.synth-card--osc > .synth-screen .synth-screen__svg { flex: 1 1 0; height: 0; min-height: 64px; }
+.synth-card--osc > .osc-clusters { align-content: center; max-width: 520px; }
+.synth-card--osc > .synth-screen .synth-screen__bar { font-size: 10.5px; }
+/* the oscilloscope glass: graticule, bezel and glow */
+.synth-screen--wave { border: 1px solid #000; box-shadow: 0 0 0 2px #2a2f33, 0 0 0 3px #0008, inset 0 0 24px #0009; }
+.synth-screen--wave::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--oled-text, #7df9e0) 7%, transparent) 1px, transparent 1px) 0 0 / 12.5% 100%,
+    linear-gradient(0deg, color-mix(in srgb, var(--oled-text, #7df9e0) 7%, transparent) 1px, transparent 1px) 0 0 / 100% 25%,
+    radial-gradient(ellipse at 50% 55%, color-mix(in srgb, var(--oled-text, #7df9e0) 9%, transparent), transparent 70%); }
+.synth-screen--wave .synth-screen__line { stroke-width: 2; filter: drop-shadow(0 0 3px var(--oled-text, #7df9e0)) drop-shadow(0 0 8px color-mix(in srgb, var(--oled-text, #7df9e0) 45%, transparent)); }
+.synth-screen__bar > span:first-child { flex: none; }
+
+/* envelopes: graph + extra knob on the left, A-D-S-R sliders on the right */
+.synth-editor .env-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; gap: 6px 10px; }
+.synth-editor .env-card > .env-graph { grid-column: 1; grid-row: 1; height: 100%; min-height: 34px; }
+.env-card > .env-card__extra { grid-column: 1; grid-row: 2; justify-content: center; }
+.env-faders { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; min-height: 0; padding: 2px 4px 0; border-left: 1px solid var(--line); }
+.env-faders .fader { width: 46px; gap: 3px; }
+.env-faders .fader__label { font: 800 11px/1 var(--display, var(--font)); letter-spacing: .1em; color: color-mix(in srgb, var(--stage) 55%, #fff); }
+.env-faders .fader__track { min-height: 40px; }
+.env-faders .fader__value { max-width: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; padding-inline: 2px; }
+.env-faders .fader--ladder .fader__body { padding: 3px 4px; }
+.env-faders { --fader-led: var(--stage); }
+@container console (max-height: 820px) {
+  .env-faders .fader { width: 42px; }
+  .env-faders .fader__ladder { display: none; }
+}
+
+/* LFO deck: tabs + screen in one column, every control beside them (nothing below the fold) */
+.lfo-deck { grid-template-columns: minmax(180px, 250px) minmax(0, 1fr); grid-template-rows: auto auto; gap: 6px 14px; }
+.lfo-deck__tabs { grid-column: 1; grid-row: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.lfo-deck__tab { padding: 4px 8px; }
+.lfo-deck > .synth-screen { grid-column: 1; grid-row: 2; }
+.lfo-deck__controls { grid-column: 2; grid-row: 1 / span 2; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
+.lfo-deck__controls > .row { flex-wrap: wrap; }
+.lfo-deck .synth-screen__svg { height: 52px; }
+/* name-only screens (FM4 / DX7 / tables still loading): HTML text, so it wraps instead of stretching */
+.synth-screen__message { position: absolute; inset: 18px 8px 6px; z-index: 1; display: grid; place-items: center; text-align: center; overflow: hidden;
+  font: 700 12px/1.3 var(--mono); letter-spacing: .1em; color: var(--oled-text, #7df9e0); text-shadow: 0 0 6px color-mix(in srgb, var(--oled-text, #7df9e0) 60%, transparent); overflow-wrap: anywhere; }
+
+/* v38: card titles sit on the card edge, half over the red chassis: an opaque label plate
+   (stage-coloured rim) keeps them readable on any background. */
+.view--synth-v324 .group > legend { padding: 3px 9px; margin-left: 4px; border-radius: 4px; line-height: 1.1;
+  color: var(--text, #e8eaec); background: linear-gradient(180deg, #24282c, #141619);
+  border: 1px solid var(--line-hi, #4a5056); box-shadow: 0 1px 3px #0009, inset 0 1px 0 #ffffff14; text-shadow: none; }
+.synth-editor .group[data-stage] > legend { color: color-mix(in srgb, var(--stage) 45%, #fff); border-color: color-mix(in srgb, var(--stage) 70%, #000); letter-spacing: .16em; }
+.view--synth-v324 .group > legend .stage-badge { width: 14px; height: 14px; margin-right: 5px; }
+
+/* INIT buttons: first click arms (amber), second click within 3 s runs */
+.init-btn { flex: none; padding: 3px 7px; cursor: pointer; font: 800 9.5px/1.1 var(--font); letter-spacing: .1em; color: var(--label);
+  background: linear-gradient(180deg, #2a2e33, #17191c); border: 1px solid var(--line-hi, #4a5056); border-radius: 4px; white-space: nowrap; }
+.init-btn:hover { color: #fff; border-color: var(--cyan); }
+.init-btn.is-armed { color: #000; background: var(--amber, #ffb02e); border-color: var(--amber, #ffb02e); box-shadow: 0 0 8px color-mix(in srgb, var(--amber, #ffb02e) 60%, transparent); }
+.patch-bar .init-btn { align-self: center; padding: 6px 10px; font-size: 10.5px; }
+.layer-tab .init-btn { margin-left: 2px; }
+
+/* v38 — OSC B·C / FILTRO 2·ENV decks (SynthV38.tsx) */
+.deck-note { margin: 6px 2px; }
+.osc-slots { grid-template-columns: minmax(150px, .6fr) repeat(2, minmax(260px, 1fr)); }
+.osc-slot.is-off, .filter2.is-off, .shaper.is-off { opacity: .62; }
+.osc-slot.is-off:focus-within, .filter2.is-off:focus-within, .shaper.is-off:focus-within { opacity: 1; }
+.osc-slot__hint { margin: 0; font-size: 10px; line-height: 1.25; }
+.osc-mixer .knobs, .osc-slot .knobs, .filter-block .knobs, .env-engine .knobs { flex-wrap: wrap; gap: 4px 8px; }
+.filter-block { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.filter-picker { min-width: 0; }
+.filter-picker .select { min-width: 0; max-width: 100%; }
+
+/* v38 — DX7 voice editor (Dx7Editor.tsx) */
+.dx7e { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dx7e__global { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.dx7e__ops-mask { display: flex; gap: 3px; }
+.dx7e__op-toggle { padding: 4px 7px; font: 800 10px/1 var(--display, var(--font)); letter-spacing: .08em; color: var(--muted);
+  background: var(--surface-1); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.dx7e__op-toggle.is-on { color: #000; background: var(--amber, #ffb02e); border-color: var(--amber, #ffb02e); }
+.dx7e__ops { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; }
+.dx7e__op.is-off { opacity: .55; }
+.dx7e__op > legend { white-space: nowrap; }
+.dx7e__grid { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.dx7e__eg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 4px; }
+.dx7e__bottom { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; align-items: start; }
+.dx7e__bottom > .hint { grid-column: 1 / -1; margin: 0; }
+.dx7e-field { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dx7e-field__label { font: 800 9px/1.1 var(--font); letter-spacing: .08em; color: var(--label); white-space: nowrap; }
+.dx7e-field__input { width: 100%; min-width: 3.2em; max-width: 5.5em; padding: 2px 4px; font: 700 11px/1.2 var(--mono, monospace); color: var(--text, #e6e6e6);
+  background: var(--inset); border: 1px solid var(--line); border-radius: 4px; }
+.dx7e-field--name .dx7e-field__input { max-width: 9em; text-transform: uppercase; }
+.dx7e-field__text { font: 700 9.5px/1.1 var(--mono, monospace); color: var(--cyan, #39d0ff); white-space: nowrap; }
+
+/* v38 — MT-32 timbre editor (Mt32Editor.tsx) */
+.mt32e { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mt32e__warn { margin: 0; padding: 6px 10px; color: #ffd28a; border: 1px solid color-mix(in srgb, var(--amber, #ffb02e) 55%, var(--line)); border-radius: 6px;
+  background: color-mix(in srgb, var(--amber, #ffb02e) 10%, transparent); }
+.mt32e__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.mt32e__parts { display: flex; flex-wrap: wrap; gap: 4px; }
+.mt32e__parts .tabs__tab.is-muted { opacity: .55; }
+.mt32e__partial { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.mt32e__partial .group.is-off { opacity: .6; }
+.mt32e__eg5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+/* ====================================================================== v39 editor layout
+   Cards keep their size whatever is chosen inside them: nothing below moves. */
+/* WAVETABLE oscillator: POSICIÓN · MORPH ESPECTRAL · DISTORSIÓN DE FASE in fixed columns */
+.synth-card--osc-wt > .osc-clusters { display: grid; grid-template-columns: auto 178px 228px; gap: 6px 12px; align-items: start; max-width: none; }
+.wt-fx__body { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+.wt-fx__body > .field { flex: 1 1 auto; min-width: 0; }
+.wt-fx__body .select { width: 100%; min-width: 0; padding-inline: 6px 20px; text-overflow: ellipsis; }
+.wt-fx__body > .knobs { flex: none; }
+.wt-fx__hint { margin: 0; height: 2.6em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  font: 500 10px/1.3 var(--font-text, var(--font)); color: var(--muted); }
+.knobs.is-idle { opacity: .35; transition: opacity .15s; }
+.knobs.is-idle:hover, .knobs.is-idle:focus-within { opacity: .7; }
+
+/* OSC screen views (2D / 3D / ESPECTRO) */
+.synth-screen__views { position: absolute; right: 5px; bottom: 4px; z-index: 2; display: flex; gap: 2px; }
+.synth-screen__views > button { padding: 2px 5px; cursor: pointer; font: 700 9px/1 var(--mono); letter-spacing: .06em;
+  color: color-mix(in srgb, var(--oled-text, #7df9e0) 70%, transparent); background: #000b;
+  border: 1px solid color-mix(in srgb, var(--oled-text, #7df9e0) 25%, transparent); border-radius: 3px; }
+.synth-screen__views > button:hover { color: var(--oled-text, #7df9e0); border-color: color-mix(in srgb, var(--oled-text, #7df9e0) 60%, transparent); }
+.synth-screen__views > button.is-on { color: #000; background: var(--oled-text, #7df9e0); border-color: var(--oled-text, #7df9e0); }
+.synth-screen__frame { fill: none; stroke: var(--oled-text, #7df9e0); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.synth-screen__bars { fill: color-mix(in srgb, var(--oled-text, #7df9e0) 72%, transparent); filter: drop-shadow(0 0 2px color-mix(in srgb, var(--oled-text, #7df9e0) 60%, transparent)); }
+
+/* DX7 / MT-32 compact voice card + list panel */
+.voice-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.voice-card__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.voice-card .dx7__lcd { padding: 5px 10px; min-width: 0; }
+.voice-card__step { display: flex; gap: 4px; }
+.voice-card .dx7__bar { flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
+.voice-card .dx7__bar .select { min-width: 120px; max-width: 220px; }
+.voice-card .dx7__bar .input { min-width: 80px; }
+.voice-card__hint { margin: 0; font: 500 10px/1.3 var(--font-text, var(--font)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt32__warn-line { margin: 0; flex: 1 1 auto; min-width: 0; font: 700 11px/1.3 var(--font); color: #ffd28a; }
+.voice-pop { display: flex; flex-direction: column; max-height: min(380px, 52vh); background: var(--surface-1, #1b1e22);
+  border: 1px solid var(--cyan, #4fc3e8); border-radius: 8px; box-shadow: 0 14px 34px #000d; }
+.synth-editor .group[data-stage] > .voice-pop { position: absolute; left: 6px; right: 6px; top: calc(100% + 4px); z-index: 40; }
+.voice-pop__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px;
+  font: 800 10px/1 var(--font); letter-spacing: .14em; color: var(--label); border-bottom: 1px solid var(--line); }
+.voice-pop__close { padding: 2px 6px; cursor: pointer; color: var(--label); background: none; border: 1px solid var(--line); border-radius: 4px; }
+.voice-pop__close:hover { color: #fff; border-color: var(--cyan); }
+.voice-pop__body { min-height: 0; overflow: auto; scrollbar-width: thin; padding: 8px; }
+.voice-pop .dx7__voices { max-height: none; overflow: visible; }
+/* wavetable picker: IMPORTAR beside the list (one row less in FUENTE) */
+.wt-picker { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
+.wt-picker > .field { flex: 1 1 auto; min-width: 0; }
+.wt-picker > .btn { flex: none; }
+.synth-screen.is-draggable { cursor: ns-resize; touch-action: none; }

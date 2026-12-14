@@ -238,13 +238,27 @@ bool StageApp::restoreModulePatch(int module,const json& patch){
         const auto cfg=deserializeParams(temp,engine.getCurrentParams());
         engine.setStudioRack(module,cfg.studioRacks[module]);
     }else if(patch.contains("studioRacks") && patch["studioRacks"].is_array()){
-        const auto cfg=deserializeParams(patch,engine.getCurrentParams());
+        // Only the racks: the legacy send effects are moved once, below.
+        const auto cfg=deserializeParams(json{{"studioRacks",patch["studioRacks"]}},engine.getCurrentParams());
         engine.setStudioRack(module,cfg.studioRacks[module]);
     }else {
         // A legacy module patch without an FX rack is self-contained.
         // Never inherit the previous preset's chorus, reverb or EQ settings.
         // Only this module's rack is touched; the other modules remain intact.
         engine.setStudioRack(module,StudioRackConfig{});
+    }
+    if(module==1||module==2){
+        // v39: the preset's legacy send effects (factory presets, D-50 patches, older user
+        // presets) become slots of this module's rack; the legacy sections are switched off.
+        auto p=engine.getCurrentParams();
+        if(migrateLegacyModuleFx(p,module)>0){
+            engine.setStudioRack(module,p.studioRacks[module]);
+            const std::string prefix=module==1?"synthFx":"organFx";
+            const ModuleFxConfig& c=module==1?p.synthFx:p.organFx;
+            const std::pair<const char*,bool> left[8]={{"ChorusOn",c.chorusEnabled},{"PhaserOn",c.phaserEnabled},{"FlangerOn",c.flangerEnabled},
+                {"TremoloOn",c.tremoloEnabled},{"DriveOn",c.driveEnabled},{"AutoPanOn",c.autoPanEnabled},{"DelayOn",c.delayEnabled},{"ReverbOn",c.reverbEnabled}};
+            for(const auto& [field,on]:left)if(!on)engine.applyParamById(prefix+field,0.f,false);
+        }
     }
     if(module==0)restoreSoundEdited(patch.value("soundEdited",json()));   // legacy patches: none edited
     if(module>=0&&module<=2)moduleDirty[size_t(module)].store(false);

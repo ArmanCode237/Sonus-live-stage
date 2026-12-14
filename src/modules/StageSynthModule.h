@@ -1,5 +1,7 @@
 #pragma once
 #include "SynthModMatrix.h"
+#include "SynthV38Dsp.h"
+#include "SynthWtSpectral.h"
 #include "../dsp/Mt32Engine.h"
 #include "../dsp/RtPublish.h"
 #include "../dsp/StageDspEffects.h"
@@ -19,15 +21,30 @@ namespace SonusDSP {
 constexpr int SYNTH_MAX_VOICES_PER_LAYER = 32;
 constexpr int SYNTH_NUM_LFOS = 4;
 constexpr int SYNTH_NUM_ENVS = 3;
-constexpr int SYNTH_WAVETABLE_SIZE = 256;
+// v37: 1024 samples per cycle (512 harmonics: full bandwidth down to ~43 Hz) and up to
+// 64 frames per table (imported Vital tables): WT MORPH scans the frames like Vital's
+// wavetable position. Factory tables keep one frame and their morph to the next table.
+constexpr int SYNTH_WAVETABLE_SIZE = 1024;
+static_assert(SYNTH_WAVETABLE_SIZE == wtspec::N, "SynthWtSpectral.h works on the same cycle size");
+constexpr int SYNTH_WT_MIPS = 10;            // 512, 256, … 1 harmonics
+constexpr int SYNTH_WT_MAX_FRAMES = 64;
+constexpr int SYNTH_WT_MAX_TABLES = 192;     // 48 factory + 28 Surge (v38) + imported
+static_assert(SYNTH_WT_MAX_TABLES == 192, "keep SynthV38Fields.h oscBTable / oscCTable max in step");
 constexpr int SYNTH_MAX_UNISON = 8;
 
+using WavetableMips = std::array<std::array<float, SYNTH_WAVETABLE_SIZE>, SYNTH_WT_MIPS>;
 struct Wavetable {
     std::string name = "Sine";
-    std::array<float, SYNTH_WAVETABLE_SIZE> data{};
+    std::array<float, SYNTH_WAVETABLE_SIZE> data{};          // frame 0 (source shape)
+    std::vector<std::array<float, SYNTH_WAVETABLE_SIZE>> extraFrames;   // frames 1..N-1
     bool custom = false;
-    // Harmonic-bandlimited mip levels are generated before the audio callback.
-    std::array<std::array<float,SYNTH_WAVETABLE_SIZE>,8> mip{};
+    std::string source;                                      // "vital": imported .vitaltable
+    // Band-limited mip levels per frame, built before the audio callback (FFT). Shared:
+    // publishing the bank to the audio thread copies pointers, not megabytes of tables.
+    std::shared_ptr<const std::vector<WavetableMips>> mips;
+    // v39: spectrum of every frame (same FFT), for the per-voice spectral morph.
+    std::shared_ptr<const std::vector<wtspec::Spectrum>> spectra;
+    int frameCount() const { return mips ? int(mips->size()) : 0; }
 };
 
 struct SynthLFO {
@@ -44,6 +61,10 @@ struct SynthLFO {
     float destPan = 0.0f;
     float destPhase = 0.0f;
     bool  keySync = false;       // restart the cycle when a phrase starts (no keys held)
+    float deform = 0.0f;         // v38: -1..1 shape bend (pulse width for the square)
+    bool  unipolar = false;      // v38: 0..1 instead of -1..1
+    float startPhase = 0.0f;     // v38: phase used by KEY SYNC
+    bool  randomStart = false;   // v38: KEY SYNC starts at a random phase
     double phaseAccum = 0.0;
     float currentVal = 0.0f;
     float delayRemain = 0.0f;
@@ -159,9 +180,75 @@ struct SynthPolyVoice {
     float transBp1 = 0.0f, transBp2 = 0.0f, transLp = 0.0f;
     // v32.3 per-voice modulation (computed every 16 samples).
     float modCutMul = 1.f, modAmpMul = 1.f, modPanAdd = 0.f, modPitchMul = 1.f;
+    // v39 per-voice values of the voice field targets (ModVoiceField), refreshed every 16
+    // samples while the layer has a per-voice connection on one of them (vmActive).
+    struct VoiceModValues {
+        float res = .707f, filtEnv = 0.f, cut2Mul = 1.f, res2 = .707f, filt2Env = 0.f;
+        float driveAmount = 0.f, driveGain = 1.f, driveNorm = 1.f;
+        float shaperDrive = 0.f, shGain = 1.f, shNorm = 1.f, hpAlpha = 0.f;
+        float morphAdd = 0.f, pwAdd = 0.f, osc2 = 0.f, specAdd = 0.f, distAdd = 0.f;
+        float levelA = 1.f, levelB = 0.f, levelC = 0.f, ringAB = 0.f, fmCB = 0.f, mixNorm = 1.f;
+        std::array<std::array<float,3>,2> slotP{};
+        std::array<std::array<double,7>,2> superR{};
+        float atkCoef = 0.f, decCoef = 0.f, relCoef = 0.f, sus = 1.f, dAtk = 0.f, dDec = 0.f, dRel = 0.f;
+        float fAtk = 0.f, fDec = 0.f, fRel = 0.f, fSus = 1.f, dfAtk = 0.f, dfDec = 0.f, dfRel = 0.f;
+    };
+    VoiceModValues vm;
+    bool vmActive = false;
+    // v39 per-voice sources: the layer LFO restarted by this note, and a random value per note.
+    double vlfoPhase = 0.0, vlfoElapsed = 0.0;
+    float vlfoValue = 0.f, vlfoHeld = 0.f, vlfoPrev = 0.f, vlfoNext = 0.f;
+    uint32_t vlfoSeed = 1u;
+    float noteRandom = 0.f;
     // v32: panic / all-notes-off fades the voice out in 12 ms (never a hard cut).
     bool fastRelease = false;
     float killFade = 1.0f;
+    // ---- v38 voice (OSC B/C, filter block, shaper, digital envelopes) ----
+    bool v38Start = false;                 // set by noteOn: the render resets the v38 state
+    struct OscSlot {
+        double phase = 0.0, phase2 = 0.0, sub = 0.0;
+        std::array<double,7> sup{};
+        float fb1 = 0.f, fb2 = 0.f, held = 0.f, lp = 0.f, last = 0.f;
+        double shPhase = 0.0;
+        std::vector<float> str;            // STRING delay line (allocated in init)
+        int strW = 0;
+        float strLp = 0.f;
+    };
+    std::array<OscSlot,2> slot{};
+    v38::FilterState f1, f2;
+    v38::FilterCoefs f1c, f2c;
+    float cutoff2Smooth = 2000.f;
+    float shDc = 0.f;
+    v38::DigitalEnv ampDig, filtDig;
+    // v39 unison inside the oscillator (engines 0 / 2): up to 16 copies of OSC A share this
+    // voice's envelopes and filter. Each copy keeps the oscillator state the waveforms use
+    // (loaded into phase1... for its sample, stored back after). uniCount 0 = not in use
+    // (DX7 keeps one voice per unison copy). With a stereo spread the filter block runs a
+    // second channel (the *R states).
+    struct UniCopy {
+        double phase1 = 0.0, phase2 = 0.0, phase3 = 0.0, phaseSub = 0.0;
+        float syncCarry = 0.f;
+        std::array<double,6> hyperPhase{};
+        double analogRatio = 1.0;   // fixed per-copy offset of ANALOG
+        uint32_t seed = 1u;         // own noise
+    };
+    std::array<UniCopy, SYNTH_MAX_UNISON_COPIES> uni{};
+    int uniCount = 0;
+    bool uniStereo = false;
+    v38::FilterState f1R, f2R;
+    float highpassStateR = 0.f, shDcR = 0.f;
+    OsHalfbandDecimator osDecimatorR;
+    // v39 WAVETABLE spectral morph: two cycles in the layer's pool (wtsCur = the newest),
+    // crossfaded by wtsT; rebuilt when the amount, frame, table or harmonic limit change.
+    bool wtsValid = false;
+    int wtsCur = 0, wtsHarm = 0, wtsType = 0;
+    float wtsT = 1.f, wtsAmt = -1.f, wtsPos = -1.f;
+    const void* wtsSrc = nullptr;
+    int wtsMode = 0, wtsN = 0;      // 0 = one cycle for the voice, 1 = one per copy (FRAMES)
+    float wtsFs = 0.f;
+    // v39 phase distortion parameter, cached for its amount.
+    float wtdAmt = -1.f, wtdPar = 1.f;
+    int wtdType = 0;
 };
 
 class SingleSynthLayer {
@@ -192,9 +279,16 @@ public:
     // v32.2: DX7 engine for synthesisType 5 (allocated in init(), never on the audio thread).
     std::shared_ptr<Dx7LayerEngine> dx7;
     uint32_t dx7AppliedRevision = ~0u;
+    uint32_t mt32AppliedRevision = ~0u;   // v38: custom MT-32 timbre last sent
     std::vector<float> dx7Buffer;
     // v32.2: MT-32 engine for synthesisType 6 (null without the user's ROMs).
-    std::shared_ptr<Mt32LayerEngine> mt32;
+    // v39: owned by StageSynthModule, which creates it only while the layer is LA · MT-32
+    // and switched on (maintainEngines). Audio thread: refreshed at the start of every block.
+    Mt32LayerEngine* mt32 = nullptr;
+    // v39: per-copy wavetable cycles for FRAMES spread (null = per-copy read-out instead).
+    float* wtCopyPool = nullptr;
+    static constexpr size_t WT_COPY_POOL_FLOATS =
+        size_t(SYNTH_MAX_VOICES_PER_LAYER) * SYNTH_MAX_UNISON_COPIES * 2 * (SYNTH_WAVETABLE_SIZE + 1);
     std::vector<float> mt32BufferR;
 
     void init(float sr);
@@ -224,11 +318,42 @@ private:
     double wheelVibratoPhase_ = 0.0; // Separate oscillator: CC1 vibrato must not follow PWM speed
     double lastNoteFrequency_ = 0.0;
     const std::vector<Wavetable>* wtBank_ = nullptr;
+    std::array<double,2> slotRatio_{{1.0,1.0}};               // v38 OSC B/C pitch ratio (per block)
+    std::array<std::array<double,7>,2> superRatio_{};          // v38 SUPER detune ratios (per block)
+    // v39 unison layout per copy count (pitch ratio, L/R gain, frame offset), rebuilt per block.
+    struct UniLayout {
+        int n = 0;
+        int center = 0;
+        std::array<double, SYNTH_MAX_UNISON_COPIES> ratio{};
+        std::array<float, SYNTH_MAX_UNISON_COPIES> gainL{}, gainR{}, frame{};
+    };
+    std::array<UniLayout, SYNTH_MAX_UNISON_COPIES + 1> uniLayouts_{};
+    std::array<bool, SYNTH_MAX_UNISON_COPIES + 1> uniLayoutValid_{};
+    uint32_t voiceRandSeed_ = 0x2545F491u;   // v39 VOICE RAND / voice LFO seeds
+    const UniLayout& uniLayout(int n, const SynthLayerConfig& c);
+    // v39 spectral morph: 2 cycles of N + 1 samples per voice (allocated in init).
+    std::vector<float> wtsPool_;
+    wtspec::Spectrum wtsBlend_;
+    wtspec::Work wtsWork_;
+    float* wtsBuffer(int voice, int which) { return wtsPool_.data() + size_t(voice * 2 + which) * (SYNTH_WAVETABLE_SIZE + 1); }
+    // v39 FRAMES spread: a cycle per unison copy, 2 per copy (crossfade). Owned by the module,
+    // which allocates it only while the layer needs it; refreshed at the start of a block.
+    float* wtCopyBuffer(int voice, int copy, int which) {
+        return wtCopyPool + size_t((voice * SYNTH_MAX_UNISON_COPIES + copy) * 2 + which) * (SYNTH_WAVETABLE_SIZE + 1);
+    }
+    void mixWtCycle(const std::vector<Wavetable>& bank, int index, float position, int lastHarm, float* out);
+    bool wtCopyBuild(SynthPolyVoice& v, int voice, const std::vector<Wavetable>& bank, int index,
+                     float position, int lastHarm, int copies, const float* frameOff, float spread);
+    // Rebuilds the voice's newest cycle; false when the table has no spectra.
+    bool wtSpecBuild(SynthPolyVoice& v, int voice, const std::vector<Wavetable>& bank, int index,
+                     float position, int type, float amount, int lastHarm);
 
     inline float polyBLEP(double t, double dt);
     inline float naiveSaw(double phase);
     inline float naiveSquare(double phase);
-    float readWavetable(int idx, double phase, double step) const;
+    float readWavetable(int idx, double phase, double step, float position = 0.f) const;
+    // v38: OSC B (s = 0) or OSC C (s = 1) of a voice, one oversampled step.
+    float renderSlot(int s, SynthPolyVoice& v, double inc, float pm, bool syncReset, float noiseNow);
 };
 
 class StageSynthModule {
@@ -254,6 +379,13 @@ public:
     float modBend = 0.f, modAftertouch = 0.f, modRandom = 0.f;
     /** Control threads: replace the matrix (invalid connections are dropped). */
     void setModMatrix(const std::vector<ModConnectionSpec>& specs);
+    /** v39 control thread (never the audio callback): creates the MT-32 emulator of a layer
+     *  that is LA · MT-32 and on, and retires the others (freed two callbacks later). */
+    void maintainEngines();
+    /** v39: emulators currently alive (tests, diagnostics). */
+    int mt32EngineCount() const;
+    /** v39: layers holding a per-copy wavetable pool (FRAMES spread), retired ones included. */
+    int wtCopyPoolCount() const;
     std::vector<ModConnectionSpec> getModMatrix() const;
     bool synthPortamentoEnabled = false;
     float synthPortamento = 0.0f;
@@ -267,6 +399,9 @@ public:
     std::array<SynthLFO, SYNTH_NUM_LFOS> lfos{};
     std::array<SynthEnvelope, SYNTH_NUM_ENVS> envelopes{};
     std::vector<Wavetable> wavetableBank;
+    // v37: tables added at run time (imported .vitaltable / custom), kept across init() so a
+    // sample-rate change, which rebuilds the factory bank, does not drop them. Same order.
+    std::vector<Wavetable> userTables_;
     std::array<SynthLayerInsertDSP, SYNTH_LAYER_COUNT> layerInsertDSP;
     std::mutex wtMutex;
     // Immutable wavetable snapshot published lock-free (RtPublish.h): the audio
@@ -274,6 +409,17 @@ public:
     AudioEpoch audioEpoch_;
     RtPublished<std::vector<Wavetable>> wavetables_{audioEpoch_};
     RtPublished<ModMatrixSnapshot> modMatrix_{audioEpoch_};
+    // v39: one MT-32 emulator per layer, only while that layer is LA · MT-32 and on.
+    // Control thread: mt32Owner_ / mt32Retired_ (mt32Mutex_). Audio thread: mt32Live_.
+    std::array<std::atomic<Mt32LayerEngine*>, SYNTH_LAYER_COUNT> mt32Live_{};
+    std::array<std::shared_ptr<Mt32LayerEngine>, SYNTH_LAYER_COUNT> mt32Owner_{};
+    std::array<float, SYNTH_LAYER_COUNT> mt32Rate_{};
+    std::vector<std::pair<std::shared_ptr<Mt32LayerEngine>, uint64_t>> mt32Retired_;
+    // v39: per-copy wavetable cycle pools (FRAMES spread), same ownership scheme.
+    std::array<std::atomic<float*>, SYNTH_LAYER_COUNT> wtCopyLive_{};
+    std::array<std::shared_ptr<std::vector<float>>, SYNTH_LAYER_COUNT> wtCopyOwner_{};
+    std::vector<std::pair<std::shared_ptr<std::vector<float>>, uint64_t>> wtCopyRetired_;
+    mutable std::mutex mt32Mutex_;
     std::vector<ModConnectionSpec> modSpecs_;
     mutable std::mutex modMutex_;
     uint32_t randomSeed_ = 0x9E3779B9u;

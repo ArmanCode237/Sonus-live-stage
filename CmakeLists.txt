@@ -149,6 +149,7 @@ add_executable(SonusLiveStage
     src/app/routes/PianoRoutes.cpp
     src/app/routes/SoundRoutes.cpp
     src/app/routes/SynthRoutes.cpp
+    src/app/VitalTable.cpp
     src/app/routes/Dx7Routes.cpp
     src/app/D50Import.cpp
     src/app/routes/EngineRoutes.cpp
@@ -387,6 +388,45 @@ if(STAGE_BUILD_SAMPLE_TESTS)
   target_include_directories(LiveStageSynthAliasCheck PRIVATE src src/core src/dsp)
   target_link_libraries(LiveStageSynthAliasCheck PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME synth_alias_v37 COMMAND LiveStageSynthAliasCheck)
+  # v37: Vital .vitaltable import and multi-frame wavetables (WT MORPH scans the frames).
+  add_executable(LiveStageVitalTableCheck tests/v37_vital_tables.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageVitalTableCheck PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageVitalTableCheck PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME vital_tables_v37 COMMAND LiveStageVitalTableCheck)
+  # v38: Surge-inspired voice (OSC B/C models, 15 filters, FILTER 2, shaper, digital envelopes,
+  # LFO additions, migration of the removed engines) and the Surge .wt reader.
+  add_executable(LiveStageSynthV38Check tests/v38_synth_voice.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageSynthV38Check PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageSynthV38Check PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME synth_voice_v38 COMMAND LiveStageSynthV38Check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v38: editable MT-32 timbres, D-50 bank on LA · MT-32.
+  add_executable(LiveStageMt32TimbreCheck tests/v38_mt32_timbre.cpp src/app/D50Import.cpp)
+  target_include_directories(LiveStageMt32TimbreCheck PRIVATE src)
+  target_link_libraries(LiveStageMt32TimbreCheck PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME mt32_timbre_v38 COMMAND LiveStageMt32TimbreCheck WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v39: unison inside the oscillator (16 copies, DETUNE POWER, BLEND, STACK, FRAME SPREAD).
+  add_executable(LiveStageUnisonV39Check tests/v39_unison.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageUnisonV39Check PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageUnisonV39Check PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME unison_v39 COMMAND LiveStageUnisonV39Check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v39: per-voice modulation (every per-voice source on the voice field targets, VOICE LFO, VOICE RAND).
+  add_executable(LiveStageVoiceModV39Check tests/v39_voice_mod.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageVoiceModV39Check PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageVoiceModV39Check PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME voice_mod_v39 COMMAND LiveStageVoiceModV39Check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v39: WAVETABLE spectral morphs (per-voice inverse FFT) and phase distortions.
+  add_executable(LiveStageWtSpectralV39Check tests/v39_wt_spectral.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageWtSpectralV39Check PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageWtSpectralV39Check PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME wt_spectral_v39 COMMAND LiveStageWtSpectralV39Check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v39: legacy SYNTH / ORGAN send effects migrate into STUDIO RACK slots (same sound).
+  add_executable(LiveStageFxMigrationV39Check tests/v39_fx_migration.cpp)
+  target_include_directories(LiveStageFxMigrationV39Check PRIVATE src src/core src/dsp)
+  add_test(NAME fx_migration_v39 COMMAND LiveStageFxMigrationV39Check WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # Synth CPU benchmark (run by hand, not a test): WAVETABLE layers with unison and chords.
+  add_executable(LiveStageSynthBench tests/bench_synth_wt.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageSynthBench PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageSynthBench PRIVATE nlohmann_json::nlohmann_json)
   # v31: MIDI learn ignores the mod wheel, sustain pedal and channel-mode CCs.
   add_executable(LiveStageMidiLearnCheck tests/v31_midi_learn_reserved.cpp
     src/control/ControlMappings.cpp src/control/ParamValueReader.cpp)
@@ -428,7 +468,7 @@ if(STAGE_BUILD_SAMPLE_TESTS)
   target_link_libraries(LiveStageParamReaderCheck PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME param_reader_v31 COMMAND LiveStageParamReaderCheck ${CMAKE_SOURCE_DIR}/webui/src/params/__fixtures__)
   # v31: vintage bank 385-432 through the real preset JSON path, level-matched to the factory bank.
-  add_executable(LiveStageVintagePresetsCheck tests/v31_vintage_presets.cpp
+  add_executable(LiveStageVintagePresetsCheck tests/v31_vintage_presets.cpp src/app/VitalTable.cpp
     src/core/WorkstationHost.cpp
     src/control/ControlMappings.cpp
     src/control/ParamValueReader.cpp src/modules/StagePianoEngine.cpp

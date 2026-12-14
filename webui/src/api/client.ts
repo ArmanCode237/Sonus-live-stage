@@ -2,7 +2,7 @@
 // error reporting; views never call fetch() directly.
 import type {
   ControlState, EngineParams, EngineState, FactoryMeta, HardwareStatus, Json, LearnState, MappingState, LibraryItem, NamedPreset,
-  PianoLayerSource, ProgramSlot, SampleLibraryStatus, CacheUsage, SoundSummary, Dx7Bank, Mt32Status, D50Bank } from './types';
+  PianoLayerSource, ProgramSlot, SampleLibraryStatus, CacheUsage, SoundSummary, WavetableInfo, WavetablePreview, WavetablePreviewQuery, Dx7Bank, Mt32Status, D50Bank } from './types';
 import type { StudioRack } from '../data/studio';
 
 export class ApiError extends Error {
@@ -149,15 +149,35 @@ export const api = {
   // ---- synth ---------------------------------------------------------------
   loadSynthFactory: (id: number) => post<WithParams>('/api/synth/factory/load', { id }),
   dx7Banks: () => get<{ ok: boolean; banks: Dx7Bank[] }>('/api/synth/dx7/banks'),
+  /** v37: the wavetable bank (48 factory tables + imported Vital tables). */
+  synthWavetables: () => get<WavetableInfo[]>('/api/synth/wavetables'),
+  /** v39: the cycle the WAVETABLE oscillator plays (spectral morph + phase distortion
+   *  applied), its harmonics 1..64 and, with stack > 0, that many cycles across the table. */
+  synthWavetablePreview: (q: WavetablePreviewQuery) =>
+    get<WavetablePreview>(`/api/synth/wavetables/preview?index=${q.index}&position=${q.position.toFixed(3)}`
+      + `&spec=${q.spec ?? 0}&specAmt=${(q.specAmt ?? .5).toFixed(3)}&dist=${q.dist ?? 0}&distAmt=${(q.distAmt ?? .5).toFixed(3)}`
+      + `&distPhase=${(q.distPhase ?? 0).toFixed(3)}&stack=${q.stack ?? 0}`),
+  /** v38: a Surge .wt table (binary, sent as hex) through the same import route. */
+  importSurgeTable: (name: string, hex: string) =>
+    post<{ ok: boolean; index: number; name: string; frames: number; warnings: string[]; tables: WavetableInfo[] }>('/api/synth/wavetables/import', { name, hex }, 30000),
+  importVitalTable: (name: string, content: string) =>
+    post<{ ok: boolean; index: number; name: string; frames: number; warnings: string[]; tables: WavetableInfo[] }>('/api/synth/wavetables/import', { name, content }, 30000),
   dx7Load: (layer: number, bank: string, voice: number) => post<{ ok: boolean; name: string }>('/api/synth/dx7/load', { layer, bank, voice }),
+  /** v38 DX7 voice editor: set VCED bytes ({ offset: value }) and/or a whole voice (hex). */
+  dx7Edit: (layer: number, set: Record<number, number>, hex?: string) =>
+    post<{ ok: boolean; hex: string; name: string }>('/api/synth/dx7/edit', hex ? { layer, set, hex } : { layer, set }),
   dx7Import: (name: string, hex: string) => post<{ ok: boolean; bank: Dx7Bank }>('/api/synth/dx7/import', { name, hex }),
   dx7Delete: (bank: string) => post<{ ok: boolean }>('/api/synth/dx7/delete', { bank }),
   mt32Status: () => get<Mt32Status>('/api/synth/mt32/status'),
   synthModSet: (connections: unknown[]) => post<{ ok: boolean }>('/api/synth/mod', { connections }),
-  synthLayerApply: (layer: number, config: unknown | null) => post<{ ok: boolean }>('/api/synth/layer', { layer, config }),
+  synthLayerApply: (layer: number, config: unknown | null, init = false) => post<{ ok: boolean }>('/api/synth/layer', { layer, config, init }),
+  synthInit: () => post<{ ok: boolean }>('/api/synth/init', {}),
   d50Banks: () => get<{ ok: boolean; banks: D50Bank[] }>('/api/synth/d50/banks'),
   d50Load: (bank: string, patch: number) => post<{ ok: boolean; name: string; mode: string }>('/api/synth/d50/load', { bank, patch }),
   mt32Load: (layer: number, program: number) => post<{ ok: boolean; name: string; romsLoaded: boolean }>('/api/synth/mt32/load', { layer, program }),
+  /** v38 MT-32 timbre editor: set timbre bytes, start from the ROM / INIT SAW, or revert to the ROM timbre. */
+  mt32Edit: (layer: number, body: { set?: Record<number, number>; hex?: string; init?: 'rom' | 'saw'; revert?: boolean }) =>
+    post<{ ok: boolean; custom: boolean; hex: string; name: string; romsLoaded: boolean }>('/api/synth/mt32/edit', { layer, ...body }),
   synthFactoryMeta: () => get<FactoryMeta>('/api/synth/factory/edits'),
   synthFactoryFavorite: (id: number, favorite: boolean) =>
     post<{ ok: boolean; metadata: FactoryMeta }>('/api/synth/factory/meta', { op: 'favorite', id, favorite }),

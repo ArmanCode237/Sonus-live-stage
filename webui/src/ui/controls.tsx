@@ -168,8 +168,12 @@ export const FaderView = memo(function FaderView({ label, value, spec, onChange,
     const next = quantize(spec, fromNorm(spec, n), fine);
     if (next !== value) onChange(next);
   };
+  // v40: the whole fader column (track, cap, LED ladder) takes the drag, not only the narrow
+  // track: the cap is wider than its track, and grabbing its edge used to select text instead.
   const onPointerDown = (e: React.PointerEvent) => {
-    if (!ready) return;
+    if (!ready || e.button !== 0) return;
+    e.preventDefault();
+    track.current?.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     fromPointer(e.clientY, e.shiftKey);
   };
@@ -188,7 +192,7 @@ export const FaderView = memo(function FaderView({ label, value, spec, onChange,
   return (
     <div className={`fader${drawbar ? ' fader--drawbar' : ' fader--ladder'}${ladder ? ' fader--level' : ''}${color ? ` fader--${color}` : ''}`} {...mapAttrs}>
       <span className="fader__label">{label}</span>
-      <div className="fader__body">
+      <div className="fader__body" onPointerDown={onPointerDown} onPointerMove={onPointerMove}>
       {!drawbar && (
         // Square LED strip beside the slot: lights up to the fader position.
         <div className="fader__ladder" aria-hidden="true">
@@ -206,7 +210,7 @@ export const FaderView = memo(function FaderView({ label, value, spec, onChange,
       )}
       <div ref={track} className="fader__track" role="slider" tabIndex={0} aria-label={label}
         aria-valuemin={spec?.min} aria-valuemax={spec?.max} aria-valuenow={value} aria-valuetext={text}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onKeyDown={onKeyDown}
+        onKeyDown={onKeyDown}
         onDoubleClick={() => ready && onChange(spec.defaultValue)}>
         {/* Drawbar: the cap travels inside the track (pulled out = lower), the rod follows it. */}
         {drawbar && <div className="fader__rod" style={{ height: `calc(${norm} * (100% - 28px))` }} />}
@@ -224,6 +228,14 @@ export function ParamFader({ id, ...rest }: Omit<FaderViewProps, 'value' | 'spec
   const { value, spec, set } = useParam(id);
   const mapAttrs = useMapAttrs(id);
   return <FaderView value={value} spec={spec} onChange={set} mapAttrs={mapAttrs} {...rest} />;
+}
+
+/** v40 section activator: true unless the power parameter is off (no ID = always on).
+ *  A section that is off gets `is-section-off`: dimmed but still editable, like a bypassed
+ *  hardware unit; its `.section-keep` children (header, power switch) stay lit. */
+export function useParamOn(id: string | undefined): boolean {
+  const { value } = useParam(id ?? '');
+  return !id || value === undefined || value >= 0.5;
 }
 
 // ---------------------------------------------------------------- layout

@@ -1,4 +1,5 @@
 #include "ParamValueReader.h"
+#include "../core/SynthV38Fields.h"
 #include <algorithm>
 #include <mutex>
 #include <regex>
@@ -34,8 +35,13 @@ const Table SAMPLE_FIELDS = {
     {"EqHP", "soundEqHighPass"}, {"EqLP", "soundEqLowPass"},
     {"Eq0", "soundEqEnabled"}, {"Eq1", "soundEqHighPass"}, {"Eq2", "soundEqLowPass"}, {"Eq3", "soundEqHighPassSlope"}, {"Eq4", "soundEqLowPassSlope"},
 };
+// v38 layer fields share the param suffix and the JSON key (SynthV38Fields.h).
+Table withV38Fields(Table t) {
+    for (const auto& d : synthV38Fields()) t.emplace(d.key, d.key);
+    return t;
+}
 const Table SAMPLE_BAND = {{"EqF", "soundEqFreq"}, {"EqQ", "soundEqQ"}, {"EqG", "soundEqGain"}};
-const Table LAYER_FIELDS = {
+const Table LAYER_FIELDS = withV38Fields({
     {"en", "enabled"}, {"wave", "waveType"}, {"vol", "volume"}, {"pan", "pan"}, {"oct", "octave"}, {"semi", "semitones"}, {"det", "detuneCents"},
     {"cut", "cutoffHz"}, {"res", "resonanceQ"}, {"atk", "attackSec"}, {"dec", "decaySec"}, {"sus", "sustainLevel"}, {"rel", "releaseSec"},
     {"unison", "unisonVoices"}, {"uniDet", "unisonDetune"}, {"uniSprd", "unisonSpread"}, {"phase", "phaseOffset"}, {"keyTrk", "keyTrack"},
@@ -53,12 +59,12 @@ const Table LAYER_FIELDS = {
     {"eqOn", "eqEnabled"}, {"eqHp", "eqHighPass"}, {"eqLp", "eqLowPass"}, {"eqHpSlope", "eqHighPassSlope"}, {"eqLpSlope", "eqLowPassSlope"},
     {"analog", "analog"}, {"fm4Algo", "fm4Algorithm"}, {"fm4Fb", "fm4Feedback"}, {"fm4Vel", "fm4VelMod"}, {"laMix", "laMix"}, {"laRing", "laRing"},
     {"trType", "transientType"}, {"trLevel", "transientLevel"}, {"trDecay", "transientDecay"}, {"trBright", "transientTone"},
-};
+});
 const Table OP_FIELDS = {{"Ratio", "opRatio"}, {"Level", "opLevel"}, {"Atk", "opAttack"}, {"Dec", "opDecay"}, {"Sus", "opSustain"}};
 const Table LFO_FIELDS = {
     {"lfoEnabled", "enabled"}, {"lfoWave", "waveType"}, {"lfoRate", "rateHz"}, {"lfoDepth", "depth"}, {"lfoPitch", "destPitch"},
     {"lfoCutoff", "destCutoff"}, {"lfoVolume", "destVolume"}, {"lfoPan", "destPan"},
-    {"lfoDelay", "delaySec"}, {"lfoFade", "fadeSec"}, {"lfoSync", "keySync"},
+    {"lfoDelay", "delaySec"}, {"lfoFade", "fadeSec"}, {"lfoSync", "keySync"}, {"lfoDeform", "deform"}, {"lfoUnipolar", "unipolar"}, {"lfoStartPhase", "startPhase"}, {"lfoRandStart", "randomStart"},
 };
 const Table INSERT_FIELDS = {
     {"on", "enabled"}, {"rate", "rateHz"}, {"depth", "depth"}, {"mix", "mix"}, {"feedback", "feedback"},

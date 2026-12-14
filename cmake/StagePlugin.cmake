@@ -49,6 +49,7 @@ if(STAGE_BUILD_PLUGIN)
     src/app/routes/PianoRoutes.cpp
     src/app/routes/SoundRoutes.cpp
     src/app/routes/SynthRoutes.cpp
+    src/app/VitalTable.cpp
     src/app/routes/Dx7Routes.cpp
     src/app/routes/EngineRoutes.cpp
     src/app/routes/OrganRoutes.cpp

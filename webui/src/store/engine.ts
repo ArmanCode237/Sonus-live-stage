@@ -19,6 +19,11 @@ import { RealtimeLink, type Frame } from '../api/realtime';
 import type { EngineParams, EngineState, ParameterCatalogEntry } from '../api/types';
 import { readParam } from '../params/paramMap';
 import { makeSpec, type ParamSpec } from '../params/spec';
+import { getUiPrefs } from './uiPrefs';
+
+/** v40 ANIMACIONES: minimum gap between live 'state' frames that re-render the UI (each frame
+ *  is the full live state, so dropping some loses nothing but smoothness). */
+const LIVE_FRAME_GAP_MS = { on: 0, reduced: 95, off: 245 } as const;
 
 const POLL_VISIBLE_MS = 70;
 const POLL_HIDDEN_MS = 600;
@@ -112,6 +117,9 @@ class EngineStore {
       } catch { this.link?.send({ op: 'resync' }); return; }
     } else if (frame.t === 'state') {
       if (!this.state) return;  // wait for the snapshot
+      const now = performance.now();
+      if (now - this.lastLiveFrame < LIVE_FRAME_GAP_MS[getUiPrefs().motion]) return;
+      this.lastLiveFrame = now;
       const { t: _t, seq: _seq, ...live } = frame;
       this.state = { ...(live as Omit<EngineState, 'params'>), params: this.state.params };
     }
@@ -120,6 +128,7 @@ class EngineStore {
     this.emit();
   }
 
+  private lastLiveFrame = 0;
   private polling = false;
   private async poll(): Promise<void> {
     if (this.polling || this.link?.isOpen) return;

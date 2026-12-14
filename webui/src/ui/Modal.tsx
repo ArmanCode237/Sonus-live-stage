@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 
 // Open dialogs, innermost last: Escape only closes the top one (a dialog opened from a dialog).
 const stack: object[] = [];
+/** True while any dialog is open (inline panels leave Escape to it). */
+export const anyModalOpen = () => stack.length > 0;
 
 /** Accessible dialog: Escape and backdrop click close it; focus moves inside.
  *  Rendered into <body> so no panel stacking context (isolation, transform…) can cover it. */

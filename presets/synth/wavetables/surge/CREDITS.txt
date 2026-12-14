@@ -1,0 +1,5 @@
+Wavetables de Surge XT (https://surge-synthesizer.github.io)
+Copyright (c) Surge Synth Team y colaboradores. Distribuidas bajo la GNU General Public
+License v3 (ver improveRef/surge/LICENSE). Se incluyen sin modificar, en el formato .wt
+original de Surge, y se cargan en el banco de tablas del sintetizador (máx. 24 ondas por tabla).
+Selección: Basic, Generated y Sampled.

@@ -276,7 +276,10 @@ void WorkstationHost::registerAllParameters() {
                 registry_.registerParam(fx+"predelay",0.f,250.f,[this,l,e](float v){multiSynth_.layers[l].cfg.insertFx[e].preDelayMs=v;});
             }
         }
-        registry_.registerParam(p+"synthType",0.f,float(SYNTH_SYNTHESIS_TYPE_COUNT-1),[this,l](float v){multiSynth_.layers[l].cfg.synthesisType=std::clamp(int(std::lround(v)),0,SYNTH_SYNTHESIS_TYPE_COUNT-1);});
+        registry_.registerParam(p+"synthType",0.f,float(SYNTH_SYNTHESIS_TYPE_COUNT-1),[this,l](float v){auto& c=multiSynth_.layers[l].cfg;c.synthesisType=std::clamp(int(std::lround(v)),0,SYNTH_SYNTHESIS_TYPE_COUNT-1);synthMigrateLegacyEngine(c);});
+        // v38 voice: OSC B/C, mixer, FILTER 2, waveshaper, envelope shapes (SynthV38Fields.h).
+        for(const auto& d:synthV38Fields())
+            registry_.registerParam(p+d.key,d.min,d.max,[this,l,&d](float v){synthV38Set(multiSynth_.layers[l].cfg,d,v);});
         registry_.registerParam(p+"fmIndex",0.f,8.f,[this,l](float v){multiSynth_.layers[l].cfg.fmIndex=v;});
         registry_.registerParam(p+"fmRatio",.25f,12.f,[this,l](float v){multiSynth_.layers[l].cfg.fmRatio=v;});
         registry_.registerParam(p+"wtMorph",0.f,1.f,[this,l](float v){multiSynth_.layers[l].cfg.wavetableMorph=v;});
@@ -334,14 +337,15 @@ void WorkstationHost::registerAllParameters() {
         registry_.registerParam(p + "sus",    0.0f, 1.0f,    [this, l](float v) { multiSynth_.layers[l].cfg.sustainLevel = v; });
         registry_.registerParam(p + "rel",    0.02f, 6.0f,   [this, l](float v) { multiSynth_.layers[l].cfg.releaseSec = v; });
 
-        registry_.registerParam(p + "unison",   1.0f, 8.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.unisonVoices = std::clamp(static_cast<int>(std::lround(v)), 1, 8); });
+        registry_.registerParam(p + "unison",   1.0f, float(SYNTH_MAX_UNISON_COPIES), [this, l](float v) { multiSynth_.layers[l].cfg.unisonVoices = std::clamp(static_cast<int>(std::lround(v)), 1, SYNTH_MAX_UNISON_COPIES); });
         registry_.registerParam(p + "uniDet",   0.0f, 50.0f, [this, l](float v) { multiSynth_.layers[l].cfg.unisonDetune = v; });
         registry_.registerParam(p + "uniSprd",  0.0f, 1.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.unisonSpread = v; });
         registry_.registerParam(p + "phase",    0.0f, 1.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.phaseOffset = v; });
         registry_.registerParam(p + "keyTrk",   0.0f, 2.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.keyTrack = v; });
         registry_.registerParam(p + "velCut",   0.0f, 1.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.velToCutoff = v; });
         registry_.registerParam(p + "velAmp",   0.0f, 2.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.velToAmp = v; });
-        registry_.registerParam(p + "wtIdx",    0.0f, 63.0f, [this, l](float v) { multiSynth_.layers[l].cfg.wavetableIdx = std::clamp(static_cast<int>(std::lround(v)), 0, 63); });
+        // v37: 48 factory tables + imported ones (up to SYNTH_WT_MAX_TABLES).
+        registry_.registerParam(p + "wtIdx",    0.0f, float(SYNTH_WT_MAX_TABLES - 1), [this, l](float v) { multiSynth_.layers[l].cfg.wavetableIdx = std::clamp(static_cast<int>(std::lround(v)), 0, SYNTH_WT_MAX_TABLES - 1); });
         registry_.registerParam(p + "filtType", 0.0f, float(SYNTH_FILTER_TYPE_COUNT-1), [this, l](float v) { multiSynth_.layers[l].cfg.filterType = std::clamp(static_cast<int>(std::lround(v)), 0, SYNTH_FILTER_TYPE_COUNT-1); });
         registry_.registerParam(p + "filtEnv", -1.0f, 1.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.filterEnvAmt = v; });
         registry_.registerParam(p + "filtKT",   0.0f, 1.0f,  [this, l](float v) { multiSynth_.layers[l].cfg.filterKeyTrack = v; });
@@ -410,8 +414,8 @@ void WorkstationHost::registerAllParameters() {
         });
     }
 
-    registry_.registerParam("synth-unison-voices", 1.0f, 8.0f, [this](float v) {
-        int u = std::clamp(static_cast<int>(v), 1, 8);
+    registry_.registerParam("synth-unison-voices", 1.0f, float(SYNTH_MAX_UNISON_COPIES), [this](float v) {
+        int u = std::clamp(static_cast<int>(v), 1, SYNTH_MAX_UNISON_COPIES);
         for (auto& l : multiSynth_.layers) l.cfg.unisonVoices = u;
     });
     registry_.registerParam("synth-unison-detune", 0.0f, 50.0f, [this](float v) {
@@ -466,6 +470,10 @@ void WorkstationHost::registerAllParameters() {
         registry_.registerParam(prefix+"Cutoff",-10000.f,10000.f,[this,layer](float v){multiSynth_.lfos[layer].destCutoff=int(v);});
         registry_.registerParam(prefix+"Volume",-1.f,1.f,[this,layer](float v){multiSynth_.lfos[layer].destVolume=v;});
         registry_.registerParam(prefix+"Pan",-1.f,1.f,[this,layer](float v){multiSynth_.lfos[layer].destPan=v;});
+        registry_.registerParam(prefix+"Deform",-1.f,1.f,[this,layer](float v){multiSynth_.lfos[layer].deform=v;});
+        registry_.registerParam(prefix+"Unipolar",0.f,1.f,[this,layer](float v){multiSynth_.lfos[layer].unipolar=v>=.5f;});
+        registry_.registerParam(prefix+"StartPhase",0.f,1.f,[this,layer](float v){multiSynth_.lfos[layer].startPhase=v;});
+        registry_.registerParam(prefix+"RandStart",0.f,1.f,[this,layer](float v){multiSynth_.lfos[layer].randomStart=v>=.5f;});
     }
 
     registry_.registerParam("organModel", 0.0f, 7.0f, [this](float v) { organModule_.organModel = std::clamp(static_cast<int>(v), 0, 7); });
@@ -486,7 +494,7 @@ json WorkstationHost::getSynthLayersJson() const {
         const auto& c = multiSynth_.layers[i].cfg;
         arr.push_back({
             {"synthesisType",c.synthesisType},{"fmIndex",c.fmIndex},{"fmRatio",c.fmRatio},{"wavetableMorph",c.wavetableMorph},
-            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"dx7Name",dx7VoiceName(c.dx7Voice)},{"mt32Program",c.mt32Program},
+            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"dx7Name",dx7VoiceName(c.dx7Voice)},{"mt32Program",c.mt32Program},{"mt32Timbre",c.synthesisType==6&&c.mt32Custom?mt32TimbreToHex(c.mt32Timbre):std::string()},{"mt32Name",c.mt32Custom?mt32TimbreName(c.mt32Timbre):std::string()},
             {"voiceMode",c.voiceMode},{"portamento",c.portamento},{"portamentoEnabled",c.portamentoEnabled},{"glideMode",c.glideMode},{"slide",c.slide},
             {"keyLow",c.keyLow},{"keyHigh",c.keyHigh},{"keyTranspose",c.keyTranspose},
             {"seqEnabled",c.seqEnabled},{"seqBpm",c.seqBpm},{"seqSteps",c.seqSteps},
@@ -526,7 +534,8 @@ json WorkstationHost::getSynthLFOsJson() const {
             {"depth", l.depth}, {"delaySec", l.delaySec}, {"fadeSec", l.fadeSec},
             {"destPitch", l.destPitch}, {"destCutoff", l.destCutoff},
             {"destVolume", l.destVolume}, {"destPan", l.destPan},
-            {"destPhase", l.destPhase}, {"keySync", l.keySync}
+            {"destPhase", l.destPhase}, {"keySync", l.keySync},
+            {"deform", l.deform}, {"unipolar", l.unipolar}, {"startPhase", l.startPhase}, {"randomStart", l.randomStart}
         });
     }
     return arr;
@@ -595,6 +604,11 @@ void WorkstationHost::applySynthLayerJson(size_t i, const json& lp) {
     if(lp.contains("dx7Voice") && lp["dx7Voice"].is_string() && dx7FromHex(lp["dx7Voice"].get<std::string>(),c.dx7Voice))
         c.dx7Revision=nextDx7Revision();
     c.mt32Program=std::clamp(lp.value("mt32Program",c.mt32Program),0,127);
+    if(lp.contains("mt32Timbre")||lp.contains("mt32Program")){
+        const std::string th=lp.value("mt32Timbre",std::string());
+        c.mt32Custom=!th.empty()&&mt32TimbreFromHex(th,c.mt32Timbre);
+        c.mt32Revision=nextMt32Revision();
+    }
     c.fmIndex=std::clamp(lp.value("fmIndex",c.fmIndex),0.f,20.f);c.fmRatio=std::clamp(lp.value("fmRatio",c.fmRatio),.1f,24.f);
     c.wavetableMorph=std::clamp(lp.value("wavetableMorph",c.wavetableMorph),0.f,1.f);
     c.voiceMode=std::clamp(lp.value("voiceMode",c.voiceMode),0,2);
@@ -651,14 +665,14 @@ void WorkstationHost::applySynthLayerJson(size_t i, const json& lp) {
     c.decaySec = std::clamp(lp.value("decaySec",c.decaySec),.005f,15.f);
     c.sustainLevel = std::clamp(lp.value("sustainLevel",c.sustainLevel),0.f,1.f);
     c.releaseSec = std::clamp(lp.value("releaseSec",c.releaseSec),.005f,12.f);
-    c.unisonVoices = std::clamp(lp.value("unisonVoices",c.unisonVoices),1,SYNTH_MAX_UNISON);
+    c.unisonVoices = std::clamp(lp.value("unisonVoices",c.unisonVoices),1,SYNTH_MAX_UNISON_COPIES);
     c.unisonDetune = lp.value("unisonDetune", c.unisonDetune);
     c.unisonSpread = lp.value("unisonSpread", c.unisonSpread);
     c.phaseOffset = lp.value("phaseOffset", c.phaseOffset);
     c.keyTrack = lp.value("keyTrack", c.keyTrack);
     c.velToCutoff = lp.value("velToCutoff", c.velToCutoff);
     c.velToAmp = lp.value("velToAmp", c.velToAmp);
-    c.wavetableIdx = std::clamp(lp.value("wavetableIdx",c.wavetableIdx),0,63);
+    c.wavetableIdx = std::clamp(lp.value("wavetableIdx",c.wavetableIdx),0,SYNTH_WT_MAX_TABLES - 1);
     c.samplePath = lp.value("samplePath", c.samplePath.str());
     c.filterType = std::clamp(lp.value("filterType",c.filterType),0,SYNTH_FILTER_TYPE_COUNT-1);
     c.filterEnvAmt = lp.value("filterEnvAmt", c.filterEnvAmt);
@@ -785,6 +799,10 @@ void WorkstationHost::applySynthPresetJsonImpl(const json& p) {
             l.destPan = lp.value("destPan", l.destPan);
             l.destPhase = lp.value("destPhase", l.destPhase);
             l.keySync = lp.value("keySync", l.keySync);
+            l.deform = std::clamp(lp.value("deform", l.deform), -1.f, 1.f);
+            l.unipolar = lp.value("unipolar", l.unipolar);
+            l.startPhase = std::clamp(lp.value("startPhase", l.startPhase), 0.f, 1.f);
+            l.randomStart = lp.value("randomStart", l.randomStart);
         }
     }
     if (!p.contains("envelopes"))

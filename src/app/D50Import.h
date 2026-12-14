@@ -1,12 +1,11 @@
 #pragma once
-// Roland D-50 patch banks (sysex DT1 dumps, e.g. the user's PN-D50-00 card) translated
-// to the Live Stage synth: each D-50 partial becomes an LA32 layer (synthesis type 7)
-// with its own TVF / TVA, as on the D-50. Synthesized partials are translated with the
-// LA32 cutoff arithmetic documented by Munt (cutoff + 78 in 16ths of an octave above the
-// note, key follow = TVF follow - pitch follow in 21sts, envelope depth = levelMult x
-// level / 256). PCM partials need the D-50 wave ROM, which is not available: they are
-// approximated by the engine's attack transients (one-shot waves) or by LA32 sustain
-// partials (loop waves). Envelope times use an approximate time curve.
+// Roland D-50 patch banks (sysex DT1 dumps, e.g. the user's PN-D50-00 card) on the
+// Live Stage LA · MT-32 engine (v38): each D-50 tone becomes the editable MT-32 timbre of
+// one layer. The D-50 and the MT-32 share the LA32 partial (WG / TVF / TVA with the same
+// parameter ranges and the same 7 partial-pair structures), so synth partials translate
+// directly. PCM partials need the D-50 wave ROM, which the MT-32 does not have: they are
+// played as synth partials (one-shot attacks as short percussive partials). Without the
+// user's MT-32 ROMs the MT-32 engine is silent (the UI warns).
 #include <array>
 #include <cstdint>
 #include <string>

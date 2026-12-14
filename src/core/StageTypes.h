@@ -1,5 +1,6 @@
 #pragma once
 #include "../dsp/Dx7Engine.h"
+#include "../dsp/Mt32Engine.h"
 #include <vector>
 #include <array>
 #include <string>
@@ -127,8 +128,8 @@ struct SynthLayerConfig {
     float releaseSec = 0.450f;
 
     // Parámetros avanzados (Unison, Oscilador, Wavetable y Envolvente de Filtro)
-    int unisonVoices = 1;       // 1 a 8 voces por nota
-    float unisonDetune = 10.0f; // 0 a 50 cents
+    int unisonVoices = 1;       // 1-16 copias (SUSTRACTIVA / WAVETABLE: dentro del oscilador); DX7: 1-8 voces
+    float unisonDetune = 10.0f; // 0 a 50 cents (copias extremas)
     float unisonSpread = 0.50f; // 0.0 a 1.0 (apertura estéreo)
     float phaseOffset = 0.0f;   // 0.0 a 1.0
     float keyTrack = 1.0f;      // 0.0 a 2.0
@@ -165,6 +166,12 @@ struct SynthLayerConfig {
     uint32_t dx7Revision = 0;
     // v32.2 MT-32 layer (synthesisType 6): timbre 0-127 (group A 1-64, group B 1-64).
     int mt32Program = 0;
+    // v38: an edited MT-32 timbre (D-50 patches, the MT-32 editor). When mt32Custom is
+    // set the layer plays mt32Timbre on Part 1 instead of the ROM timbre of mt32Program;
+    // mt32Revision changes on every edit (the audio thread re-sends the timbre).
+    bool mt32Custom = false;
+    Mt32Timbre mt32Timbre = mt32InitTimbre();
+    uint32_t mt32Revision = 0;
     float fmIndex = 2.0f;
     float fmRatio = 2.0f;
     float wavetableMorph = 0.0f;
@@ -222,15 +229,69 @@ struct SynthLayerConfig {
     float transientLevel = 0.0f;                   // 0 = off
     float transientDecay = 0.08f;                  // seconds
     float transientTone = 0.5f;                    // brightness 0..1
+
+    // ---- v38 voice architecture (inspired by Surge XT; see docs/ANALISIS-SURGE.md) ----
+    // OSC A is the layer's main oscillator (36 analog waves for SUBTRACTIVE, the wavetable
+    // for WAVETABLE). OSC B and OSC C are extra oscillators with selectable models.
+    // Integer switches are stored as int (0/1 for on/off) so one field table drives the
+    // parameter registry, JSON and the web UI (see SynthV38Fields.h).
+    float oscALevel = 1.0f;
+    int   oscBModel = 0, oscBOct = 0, oscBSemi = 0, oscBTable = 0, oscBSync = 0;
+    float oscBFine = 0.f, oscBLevel = .7f, oscBP1 = .5f, oscBP2 = .5f, oscBP3 = 0.f;
+    int   oscCModel = 0, oscCOct = 0, oscCSemi = 0, oscCTable = 0, oscCSync = 0;
+    float oscCFine = 0.f, oscCLevel = .7f, oscCP1 = .5f, oscCP2 = .5f, oscCP3 = 0.f;
+    float ringAB = 0.f;          // ring modulation A x B (mixer)
+    float fmCB = 0.f;            // OSC C phase-modulates OSC B
+    // Filter block: FILTER 1 (filterType/cutoffHz/resonanceQ) + optional FILTER 2.
+    int   filter2On = 0, filter2Type = 0, filterRouting = 0;   // routing 0 serie, 1 paralelo
+    float cutoff2Hz = 2000.f, resonance2Q = .85f, filter2EnvAmt = 0.f, filter2KeyTrack = .5f;
+    // Waveshaper after the filter block.
+    int   shaperType = 0;
+    float shaperDrive = .3f;
+    // Envelope engine: 0 ANALOG (RC curves, legacy), 1 DIGITAL (linear time with shapes).
+    // Shapes: 0 rápida (convexa), 1 lineal, 2 lenta (cóncava).
+    int   ampEnvMode = 0, ampAtkShape = 1, ampDecShape = 0, ampRelShape = 0;
+    int   filtEnvMode = 0, filtAtkShape = 1, filtDecShape = 0, filtRelShape = 0;
+    // v39 unison inside the oscillator (Vital-style), engines 0 and 2:
+    //  uniPower       DETUNE POWER -5..5: curve of the detune spread (0 = even, > 0 copies
+    //                 gather near the centre, < 0 they gather at the edges)
+    //  uniBlend       level of the side copies against the centre pair (0..1, 1 = equal)
+    //  uniStack       STACK: 0 normal, 1 centre -1 oct, 2 centre -2 oct, 3 octave, 4 2 octaves,
+    //                 5 fifth, 6 fifth + octaves, 7 major, 8 minor, 9 harmonics, 10 odd harmonics
+    //  uniFrameSpread FRAME SPREAD 0..1: each copy reads another frame of the wavetable
+    float uniPower = 0.0f, uniBlend = 1.0f, uniFrameSpread = 0.0f;
+    int   uniStack = 0;
+    // v39 WAVETABLE read-out (engine 2), after Vital's SynthOscillator (GPL-3, reimplemented):
+    //  wtSpecType  SPECTRAL MORPH: 0 off, 1 vocode, 2 form scale, 3 harmonic scale,
+    //              4 inharmonic scale, 5 smear, 6 random amplitudes, 7 low pass, 8 high pass,
+    //              9 phase disperse, 10 shepard tone, 11 skew. Rebuilt per voice (IFFT).
+    //  wtDistType  phase DISTORTION when reading the cycle: 0 off, 1 sync, 2 formant,
+    //              3 quantize, 4 bend, 5 squeeze, 6 pulse width
+    //  wtSpecAmt / wtDistAmt amounts 0..1; wtDistPhase 0..1 moves the distortion's origin.
+    int   wtSpecType = 0, wtDistType = 0;
+    float wtSpecAmt = 0.5f, wtDistAmt = 0.5f, wtDistPhase = 0.0f;
 };
 
 constexpr int SYNTH_WAVE_COUNT = 36;
-constexpr int SYNTH_FILTER_TYPE_COUNT = 6;
+// v38: 0-5 legacy (LP12, HP12, BP12, NOTCH, LP24 ladder, LP24 OTA) + 6 LP24, 7 HP24,
+// 8 BP24, 9 K35 LP, 10 K35 HP, 11 DIODE, 12 COMB+, 13 COMB-, 14 VOWEL.
+constexpr int SYNTH_FILTER_TYPE_COUNT = 15;
+// Synthesis ids keep their historical numbers: 0 SUSTRACTIVA, 2 WAVETABLE, 5 DX7, 6 MT-32.
+// 1 (FM 2-OP), 3 (FM4), 4 (LA HYBRID) and 7 (LA32) were removed in v38 and are migrated
+// on load (synthMigrateLegacyEngine).
 constexpr int SYNTH_SYNTHESIS_TYPE_COUNT = 8;
-constexpr int SYNTH_LFO_WAVE_COUNT = 6;   // sine, tri, saw, square, S&H, smooth random
+inline bool synthTypeAvailable(int t) { return t == 0 || t == 2 || t == 5 || t == 6; }
+// v38 oscillator models for OSC B / OSC C.
+constexpr int SYNTH_OSC_MODEL_COUNT = 8;   // OFF, CLASSIC, SINE, WAVETABLE, FM, STRING, NOISE, SUPER
+constexpr int SYNTH_SHAPER_COUNT = 9;      // OFF, SOFT, HARD, ASYM, SINE, FOLD, DIGITAL, FUZZ, RECT
+constexpr int SYNTH_MAX_UNISON_COPIES = 16;  // v39: copies of OSC A per voice
+constexpr int SYNTH_UNISON_STACK_COUNT = 11;
+constexpr int SYNTH_WT_SPECTRAL_COUNT = 12;   // v39 spectral morph types (0 = off)
+constexpr int SYNTH_WT_DISTORT_COUNT = 7;     // v39 phase distortion types (0 = off)
+constexpr int SYNTH_LFO_WAVE_COUNT = 8;   // sine, tri, saw, square, S&H, smooth random, ramp down, envelope
 constexpr int SYNTH_TRANSIENT_COUNT = 8;
 // v32.3: 96 designs (1-96) + 48 vintage (97-144) + 24 DX7 voices (145-168) + 16 LA32 (169-184).
-constexpr int SYNTH_FACTORY_PRESET_COUNT = 184;
+constexpr int SYNTH_FACTORY_PRESET_COUNT = 128;
 
 // Serializable modulation snapshots (runtime phase intentionally not persisted).
 struct SynthLfoPatch {
@@ -246,6 +307,11 @@ struct SynthLfoPatch {
     float destPan = 0.0f;
     float destPhase = 0.0f;
     bool keySync = false;
+    // v38 (Surge-style): DEFORM bends the shape, UNIPOLAR 0..1, start phase, random start.
+    float deform = 0.0f;
+    bool unipolar = false;
+    float startPhase = 0.0f;
+    bool randomStart = false;
 };
 
 struct SynthEnvelopePatch {

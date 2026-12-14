@@ -7,6 +7,7 @@ import type { Dx7Bank } from '../../api/types';
 import { useEngine } from '../../store/hooks';
 import { runAction } from '../../store/notify';
 import { Btn, Empty, Select } from '../../ui/controls';
+import { VoicePopover, usePopover } from './VoicePopover';
 
 let bankCache: Dx7Bank[] | null = null;
 
@@ -25,6 +26,7 @@ export function Dx7Browser({ layer }: { layer: number }) {
   const [bankId, setBankId] = useState('');
   const [query, setQuery] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const pop = usePopover<HTMLFieldSetElement>();
   const hex = useEngine(s => (s?.params?.synthLayers?.[layer] as { dx7Voice?: string } | undefined)?.dx7Voice);
   const current = voiceNameFromHex(hex);
 
@@ -53,36 +55,54 @@ export function Dx7Browser({ layer }: { layer: number }) {
     if (await runAction(() => api.dx7Delete(bank.id), 'Cartucho eliminado')) { setBankId(''); await reload(); }
   };
 
+  // ◀ ▶ step through the selected cartridge (from the voice now on the layer, when it is there).
+  const step = (d: number) => {
+    if (!bank || !bank.voices.length) return;
+    const at = bank.voices.findIndex(v => v.trim() === current);
+    load(bank, ((at < 0 ? (d > 0 ? -1 : 0) : at) + d + bank.voices.length) % bank.voices.length);
+  };
+  const searching = query.trim().length > 0;
   return (
-    <fieldset className="group group--wide dx7"><legend>DX7 · VOICE</legend>
-      <div className="dx7__lcd lcd">
-        <div className="lcd__bar"><span>DX7 · msfa</span><span>{bank ? `${bank.source === 'factory' ? 'FÁBRICA' : 'USUARIO'} · ${bank.name}` : ''}</span></div>
-        <div className="mini-lcd__name">{current || 'INIT VOICE'}</div>
+    <fieldset className="group synth-card dx7 voice-card" data-stage="source" ref={pop.ref}><legend>DX7 · VOICE</legend>
+      <div className="voice-card__head">
+        <div className="dx7__lcd lcd">
+          <div className="lcd__bar"><span>DX7 · msfa</span><span>{bank ? `${bank.source === 'factory' ? 'FÁBRICA' : 'USUARIO'} · ${bank.name}` : ''}</span></div>
+          <div className="mini-lcd__name">{current || 'INIT VOICE'}</div>
+        </div>
+        <div className="voice-card__step">
+          <Btn small onClick={() => step(-1)} aria-label="Voz anterior del cartucho" disabled={!bank}>◀</Btn>
+          <Btn small onClick={() => step(1)} aria-label="Voz siguiente del cartucho" disabled={!bank}>▶</Btn>
+        </div>
       </div>
       <div className="row dx7__bar">
         <Select label="Cartucho DX7" value={bankId} options={banks.map(b => ({ value: b.id, label: `${b.source === 'user' ? '★ ' : ''}${b.name}` }))}
-          onChange={v => { setBankId(v); setQuery(''); }} />
+          onChange={v => { setBankId(v); setQuery(''); pop.setOpen(true); }} />
         <input className="input grow" type="search" placeholder="Buscar en todos los cartuchos…" aria-label="Buscar voz DX7"
-          value={query} onChange={e => setQuery(e.target.value)} />
-        <Btn small variant="browse" onClick={() => fileRef.current?.click()} title="Importar un cartucho .syx (32 voces) o una voz">IMPORTAR .SYX</Btn>
-        {bank?.source === 'user' && <Btn small variant="danger" onClick={() => void removeBank()}>BORRAR</Btn>}
+          value={query} onChange={e => { setQuery(e.target.value); pop.setOpen(true); }} onFocus={() => { if (query) pop.setOpen(true); }} />
+        <Btn small plain led active={pop.open} onClick={() => pop.setOpen(!pop.open)} title="Lista de las 32 voces del cartucho">VOCES ▾</Btn>
+        <Btn small plain variant="browse" onClick={() => fileRef.current?.click()} title="Importar un cartucho .syx (32 voces) o una voz">IMPORTAR .SYX</Btn>
+        {bank?.source === 'user' && <Btn small plain variant="danger" onClick={() => void removeBank()}>BORRAR</Btn>}
         <input ref={fileRef} type="file" accept=".syx" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ''; }} />
       </div>
-      <ul className="dx7__voices" aria-label="Voces DX7">
-        {results.map(r => (
-          <li key={`${r.bank.id}:${r.voice}`}>
-            <button type="button" className={`dx7__voice${r.name === current ? ' is-active' : ''}`} onClick={() => load(r.bank, r.voice)}
-              title={`${r.bank.name} · ${r.voice + 1}`}>
-              <span className="dx7__num">{String(r.voice + 1).padStart(2, '0')}</span>
-              <span className="dx7__name">{r.name}</span>
-              {query && <span className="dx7__bank">{r.bank.name}</span>}
-            </button>
-          </li>
-        ))}
-        {results.length === 0 && <Empty>{banks.length ? 'Sin resultados.' : 'Cargando cartuchos…'}</Empty>}
-      </ul>
-      <p className="hint">Motor DX7 de 6 operadores (msfa, el núcleo de Dexed): algoritmos, envolventes, escalado y LFO como en el original.
-        Incluye los 33 cartuchos de Dexed (Dexed_01 y SynprezFM). Volumen, pan, octava, inserts y efectos de la capa siguen activos.</p>
+      <p className="voice-card__hint" title="Motor DX7 de 6 operadores (msfa, el núcleo de Dexed): algoritmos, envolventes, escalado y LFO como en el original. Incluye los 33 cartuchos de Dexed (Dexed_01 y SynprezFM).">
+        msfa (núcleo de Dexed) · 33 cartuchos de fábrica · la voz se edita abajo en EDITOR DX7</p>
+      {pop.open && (
+        <VoicePopover title={searching ? `RESULTADOS · «${query.trim()}»` : `CARTUCHO · ${bank?.name ?? ''}`} onClose={() => pop.setOpen(false)}>
+          <ul className="dx7__voices" aria-label="Voces DX7">
+            {results.map(r => (
+              <li key={`${r.bank.id}:${r.voice}`}>
+                <button type="button" className={`dx7__voice${r.name === current ? ' is-active' : ''}`} onClick={() => load(r.bank, r.voice)}
+                  title={`${r.bank.name} · ${r.voice + 1}`}>
+                  <span className="dx7__num">{String(r.voice + 1).padStart(2, '0')}</span>
+                  <span className="dx7__name">{r.name}</span>
+                  {searching && <span className="dx7__bank">{r.bank.name}</span>}
+                </button>
+              </li>
+            ))}
+            {results.length === 0 && <Empty>{banks.length ? 'Sin resultados.' : 'Cargando cartuchos…'}</Empty>}
+          </ul>
+        </VoicePopover>
+      )}
     </fieldset>
   );
 }

@@ -8,7 +8,7 @@ import { Mt32Browser } from '../views/synth/Mt32Browser';
 import { SoundBrowser } from './SoundBrowser';
 import { useOrganSources, usePianoSources, useSynthSources } from './providers';
 
-export function SynthSoundBrowser({ layer = 0, onClose }: { layer?: number; onClose: () => void }) {
+export function SynthSoundBrowser({ layer = 0, onClose, inline }: { layer?: number; onClose: () => void; inline?: boolean }) {
   const provider = useSynthSources();
   const [source, setSource] = useState<'dx7' | 'mt32' | null>(null);
   const close = () => { setSource(null); provider.reload(); };
@@ -20,7 +20,7 @@ export function SynthSoundBrowser({ layer = 0, onClose }: { layer?: number; onCl
   );
   return (
     <>
-      <SoundBrowser module="synth" title="SYNTH · BROWSER" provider={provider} layer={layer} onClose={onClose} extra={extra} />
+      <SoundBrowser module="synth" title="SYNTH · BROWSER" provider={provider} layer={layer} onClose={onClose} extra={extra} inline={inline} />
       {source && (
         <Modal title={`${source === 'dx7' ? 'DX7 · CARTUCHOS' : 'MT-32 · ROMS'} → CAPA ${SYNTH_LAYER_NAMES[layer]}`} onClose={close} wide>
           {source === 'dx7' ? <Dx7Browser layer={layer} /> : <Mt32Browser layer={layer} />}
@@ -30,10 +30,10 @@ export function SynthSoundBrowser({ layer = 0, onClose }: { layer?: number; onCl
   );
 }
 
-export function OrganSoundBrowser({ onClose }: { onClose: () => void }) {
-  return <SoundBrowser module="organ" title="ORGAN · BROWSER" provider={useOrganSources()} onClose={onClose} />;
+export function OrganSoundBrowser({ onClose, inline }: { onClose: () => void; inline?: boolean }) {
+  return <SoundBrowser module="organ" title="ORGAN · BROWSER" provider={useOrganSources()} onClose={onClose} inline={inline} />;
 }
 
-export function PianoSoundBrowser({ layer, onClose }: { layer: number; onClose: () => void }) {
-  return <SoundBrowser module="piano" title={`PIANO · BROWSER · CAPA L${layer + 1}`} provider={usePianoSources(layer)} layer={layer} onClose={onClose} />;
+export function PianoSoundBrowser({ layer, onClose, inline }: { layer: number; onClose: () => void; inline?: boolean }) {
+  return <SoundBrowser module="piano" title={inline ? 'PIANO · BROWSER' : `PIANO · BROWSER · CAPA L${layer + 1}`} provider={usePianoSources(layer)} layer={layer} onClose={onClose} inline={inline} />;
 }

@@ -1,7 +1,7 @@
 # Sonus Live Stage · Guía de uso · versión 1.2.1
 
 Sonus Live Stage es un instrumento de escenario con tres módulos que suenan a la vez:
-**PIANO** (hasta 5 capas de muestras), **SYNTH** (4 capas: analógico, wavetable, FM, DX7, MT-32 y LA32)
+**PIANO** (hasta 5 capas de muestras), **SYNTH** (4 capas con 4 motores: sustractiva, wavetable, FM · DX7 y LA · MT-32)
 y **ORGAN** (drawbars, percusión y rotary). Funciona como aplicación de Windows y como plug-in VST3 dentro de tu DAW.
 
 > Para compilar la aplicación consulta [COMPILAR.md](COMPILAR.md). Licencia y componentes de terceros: [NOTICE.md](../NOTICE.md).
@@ -70,6 +70,12 @@ instrumentos y las ROMs no se incluyen: tú aportas las tuyas (ver la sección 1
 **Tamaño de la interfaz:** en **SETTINGS → PANTALLA**.
 - **AUTO** adapta la consola a la ventana en cualquier resolución.
 - **TAMAÑO** (75 % … 150 %) amplía o reduce toda la interfaz: textos, botones, perillas y pantallas. Atajos: **Ctrl +**, **Ctrl −** y **Ctrl 0** para restablecer (**⌘** en Mac).
+- **ANIMACIONES:**
+  - **ON:** medidores y pantallas a ~30 fps;
+  - **REDUCIDAS:** medidores a ~10 fps y sin transiciones;
+  - **OFF:** medidores apagados.
+
+  Si el equipo va justo o se traba, usa REDUCIDAS u OFF. El sonido no cambia.
 - El selector de tema (**STAGE** / **STUDIO DARK**) cambia el color del chasis.
 - Es una preferencia de este equipo: no cambia ningún sonido ni Program.
 
@@ -86,6 +92,15 @@ Cada perilla y fader muestra su valor en una pequeña pantalla. Hay dos formas d
 | **Mantener Shift** | Ajuste fino con cualquiera de los anteriores: el último decimal que muestra la pantalla (0,1 ct, 0,1 dB, 0,1 %…) |
 | **Doble clic en la perilla** | Valor por defecto |
 | **Clic en la pantalla del valor** (o **Intro / F2** con la perilla seleccionada) | Escribe el valor exacto, con los decimales que quieras |
+| **Clic derecho** (o pulsación larga en pantalla táctil) | Menú del control, ver abajo |
+
+**Menú del control (clic derecho):** reúne en un solo lugar todo lo que admite una perilla, un fader o un botón:
+- **VALOR:**
+  - escribe un valor y pulsa **Intro**;
+  - **POR DEFECTO** hace lo mismo que el doble clic;
+  - **COPIAR** / **PEGAR** pasan un valor de un control a otro. Si las unidades no coinciden, se pega la misma posición del recorrido.
+- **MODULACIÓN** (perillas del synth que se pueden modular): las fuentes conectadas, con su cantidad. **×** quita una y **QUITAR TODAS** las quita todas.
+- **MIDI · OSC:** el mapeo del control (sección 11).
 
 **Escribir un valor:**
 - Al hacer clic, el valor actual queda seleccionado: escribe el nuevo y pulsa **Intro**. **Esc** cancela.
@@ -153,7 +168,13 @@ El mismo buscador sirve para piano, synth y órgano. Se abre desde **BROWSER** e
   - **ORIGEN:** fábrica, editado, usuario, DX7, D-50, MT-32, sonidos del piano (**DEL ARCHIVO** / **GUARDADO**) y performances;
   - **QUÉ REEMPLAZA** (cuando el módulo mezcla los dos tipos): todo el módulo o solo una capa;
   - **★ FAVORITOS** y **⟲ RECIENTES**;
-  - **CATEGORÍAS**, **MOTOR / FORMATO** y **ETIQUETAS**.
+  - **CATEGORÍAS** (tipos de sonido) y, separadas debajo, las **COLECCIONES** (DX7, D-50, MT-32…);
+  - **MOTOR / FORMATO** y **ETIQUETAS**.
+- **Cada fila** muestra solo lo útil:
+  - una **barra de color** a la izquierda indica qué reemplaza: ámbar = patch completo, cian = solo una capa (las voces de capa dicen además **→ CAPA A–D**);
+  - el origen aparece solo cuando no es de fábrica (USUARIO, DX7, D-50…);
+  - a la derecha, el motor o la fuente;
+  - **EN USO** marca el sonido cargado ahora.
 - **Búsqueda:**
   - cada palabra debe aparecer, y no importan los acentos ("organo" encuentra "Órgano");
   - `#etiqueta` busca una etiqueta exacta;
@@ -164,6 +185,7 @@ El mismo buscador sirve para piano, synth y órgano. Se abre desde **BROWSER** e
   - **doble clic**, **Enter** o el botón **CARGAR** cargan el sonido;
   - **PRE-ESCUCHA** (apagada por defecto) carga mientras te mueves con las flechas.
 - **Panel de detalles:**
+  - el nombre, los **motores** que usa (chips) y la categoría;
   - un recuadro explica **qué reemplaza** el sonido elegido antes de cargarlo;
   - elige la capa de destino (**CARGAR EN LA CAPA** L1–L5, o **CAPA DESTINO** A–D en el synth);
   - cambia la categoría y añade etiquetas (también a los presets de fábrica);
@@ -229,28 +251,118 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
 ## 6. SYNTH
 
 - **Barra de patch:**
-  - **◀ ▶** recorren los 184 presets de fábrica;
+  - **◀ ▶** recorren los 128 presets de fábrica (ver «Banco de fábrica» más abajo);
   - **BROWSER** abre el buscador y **★** marca favorito;
   - **GUARDAR** crea un **preset nuevo de usuario** o guarda la edición sobre el preset de fábrica (el original se puede restaurar);
   - el nombre del preset de usuario aparece en esta pantalla y en PERFORM, también tras reiniciar o recuperar un Program.
+  - **INIT PATCH** empieza un patch desde cero:
+    - reinicia por completo las 4 capas: A queda con una onda SAW básica y B–D quedan limpias y apagadas;
+    - también reinicia macros, matriz, LFO, SEQ, inserts, EQ, efectos y asignaciones;
+    - pide **dos clics**: el primero lo arma en ámbar («¿INIT? CONFIRMA») durante 3 s y el segundo lo ejecuta;
+    - la pantalla muestra **PATCH NUEVO · SIN GUARDAR** hasta que pulses **GUARDAR**.
+- **Banco de fábrica (128 presets):** diseñados desde cero para los cuatro motores, inspirados en sintetizadores clásicos (Juno-60/106, Jupiter-8, Prophet-5, OB-Xa, Minimoog, CS-80, PPG Wave, D-50, JP-8000…) y en ideas modernas de wavetable.
+  - **Categorías:** BASS, LEAD, PAD, STRINGS, BRASS, KEYS, BELLS, PLUCK, POLY (sierras, stabs y acordes), SEQ (usan el secuenciador interno), VOX y FX.
+  - Usan las funciones nuevas: unison con STACK (quintas, octavas, acordes), morph espectral y distorsión de fase en WAVETABLE, modulación por voz y transitorios de ataque. Algunos combinan una voz **DX7** con una capa analógica. Ninguno usa MT-32, que necesita las ROMs del usuario.
+  - Los efectos van en el **RACK DEL SYNTH** (reverb, delay sincronizado al tempo, chorus o phaser); los chorus tipo Juno están en los INSERTS de la capa.
+  - Todos tienen el mismo volumen percibido y las mismas **macros**: **MACRO 1** brillo (abre el filtro), **MACRO 2** movimiento (morph de la wavetable o resonancia), **MACRO 3** ataque más lento y release más largo, **MACRO 4** carácter (drive).
+  - **Al actualizar desde el banco anterior** (una sola vez, con copia `.before-v40.bak` de cada archivo):
+    - las ediciones guardadas sobre presets de fábrica antiguos pasan a **presets de usuario** con «(v38)» en el nombre;
+    - los favoritos, etiquetas y contadores de uso de los presets de fábrica antiguos se descartan, porque los números ahora son otros presets;
+    - los Programs que usaban un preset de fábrica suenan igual que antes (guardan el sonido completo) y muestran su nombre antiguo con la marca **BANCO V38**.
+- **INIT de cada capa:** cada pestaña A–D tiene su botón **INIT**, que también pide dos clics. Devuelve solo esa capa a una onda SAW básica: oscilador, filtro, envolventes, SEQ, inserts, EQ y su LFO. Las demás capas no cambian. **COPY / PASTE** copian una capa a otra.
 - **Capas A–D:** cada capa tiene su propio motor. El editor sigue el recorrido de la señal, con un color por etapa:
 
 | Tarjeta | Qué contiene |
 |---|---|
-| **1 · FUENTE** (ámbar) | Botones del **motor**: SUBTRACTIVE, FM 2-OP, WAVETABLE, FM4, LA HYBRID, DX7, MT-32, LA32. Debajo, la **forma de onda** (agrupada en CLÁSICAS, ANALÓGICAS, ENSEMBLE, DIGITALES y ADITIVAS), la **wavetable** o el **algoritmo**, y la pantalla OSC con la forma que suena |
-| **OSCILADOR** | Solo los controles que usa la onda o el motor elegido: **MEZCLA** (SAW / PULSE / SUB / NOISE en JUNO, JUPITER y TRIPLE VCO), **OSC 2**, **PULSO** (PW, PWM), **FM**, **WAVETABLE / PARCIALES**. Si la onda no tiene ajustes propios (SAW, SINE…), la tarjeta no aparece |
+| **1 · FUENTE** (ámbar) | Botones del **motor**: **SUSTRACTIVA**, **WAVETABLE**, **FM · DX7** y **LA · MT-32**. Debajo, la **forma de onda** (agrupada en CLÁSICAS, ANALÓGICAS, ENSEMBLE, DIGITALES y ADITIVAS) o la **wavetable** (con **IMPORTAR** a su lado) |
+| **OSCILADOR** | La **pantalla OSC** grande con la forma que suena (en las wavetables, el ciclo real en la posición elegida, con morph y distorsión) y, a su lado, solo los controles que usa la onda o el motor: **MEZCLA** (SAW / PULSE / SUB / NOISE en JUNO, JUPITER y TRIPLE VCO), **OSC 2**, **PULSO** (PW, PWM), **WAVETABLE**, **MORPH ESPECTRAL** y **DISTORSIÓN DE FASE** |
 | **SALIDA** | DRIVE (antes del filtro), LEVEL, PAN y GAIN de la capa |
-| **2 · FILTRO** (cian) | Filtro y su envolvente. En **LA32** es la TVF del chip: no hay tipo de filtro |
-| **3 · AMPLIFICADOR** (verde) | Envolvente de amplitud y VEL→AMP |
+| **2 · FILTRO** (cian) | **FILTRO 1** con 15 tipos agrupados (SVF 12 dB, ladder y SVF 24 dB, K35, DIODE, COMB +/−, VOWEL) y su envolvente (AMOUNT y los faders **A D S R**) |
+| **3 · AMPLIFICADOR** (verde) | Envolvente de amplitud con faders **A D S R** y VEL→AMP |
 
-  - **FM4:** los cuatro operadores aparecen en una tabla (RATIO, LEVEL, ATK, DEC, SUS) junto a FEEDBACK y VEL→MOD.
-  - **DX7 y MT-32:** el sonido sale de su propia voz (operadores y envolventes del DX7, timbre del MT-32), así que no se muestran el filtro ni las envolventes del synth. El navegador de cartuchos o timbres ocupa ese espacio.
+  - **DX7 y MT-32:** el sonido sale de su propia voz (operadores y envolventes del DX7, timbre del MT-32), así que no se muestran el filtro ni las envolventes del synth. La primera pestaña inferior pasa a ser su **editor** (ver abajo) y ocupa todo ese espacio.
+    - La tarjeta de la voz es compacta: pantalla con el nombre, **◀ ▶** para pasar a la voz anterior / siguiente del cartucho (o al timbre anterior / siguiente del MT-32), el cartucho, el buscador e **IMPORTAR .SYX**.
+    - **VOCES ▾** (DX7) o **TIMBRES ▾** (MT-32) abre la lista encima del editor; al escribir en el buscador se abre sola con los resultados. Sigue abierta mientras pruebas voces y se cierra con **Esc**, con **✕** o con un clic fuera.
+    - Sin ROMs del MT-32, la tarjeta lo avisa en una línea y **DÓNDE COLOCARLAS ▾** muestra las carpetas.
+  - **Recursos:** una capa apagada no recibe notas ni consume CPU (tampoco sus efectos de inserción). El emulador **MT-32** solo se carga mientras una capa encendida usa LA · MT-32, y se libera al cambiar de motor o apagar la capa; al encenderla tarda unos milisegundos en estar listo.
+  - Los motores que se quitaron (FM 2-OP, FM4, LA HYBRID y LA32) se convierten solos al abrir un patch antiguo: FM 2-OP y FM4 pasan a SUSTRACTIVA con un OSC B en modo FM, LA HYBRID a WAVETABLE y LA32 a SUSTRACTIVA con ladder.
   - Los osciladores trabajan a **doble frecuencia de muestreo** internamente: las notas agudas suenan limpias, sin frecuencias espurias metálicas.
+  - **UNISON (pestaña VOICE):** en SUSTRACTIVA y WAVETABLE el unison va **dentro del oscilador**: hasta **16 copias** del oscilador principal en una sola voz, así que no gasta polifonía (8 notas con 16 copias siguen siendo 8 voces). Las copias comparten filtro y envolventes; OSC B y OSC C suenan una sola vez.
+    - **VOICES:** número de copias (1-16). Con DETUNE en 0 suenan en fase, al mismo volumen que una sola.
+    - **DETUNE:** desafinación de las copias de los extremos, en cents.
+    - **SPREAD:** reparto estéreo. Con SPREAD en 0 el sonido es mono.
+    - **POWER:** curva del detune. Positivo junta las copias interiores cerca de la nota (centro limpio, bordes anchos); negativo las abre todas.
+    - **BLEND:** volumen de las copias desafinadas frente a la central. En 0 solo queda la copia central (con un número impar de copias).
+    - **FRAMES:** en una tabla de varios frames, cada copia lee un frame distinto alrededor del MORPH. Cada copia tiene entonces su propio ciclo preparado (la memoria, ~4 MB por capa, solo se reserva mientras una capa encendida usa FRAMES).
+    - **STACK:** afina cada par de copias a un intervalo: NORMAL, CENTRO -1 / -2 OCT, OCTAVA, 2 OCTAVAS, QUINTA, 2 QUINTAS, ACORDE MAYOR / MENOR, ARMÓNICOS y ARM. IMPARES.
+    - **DX7** y **MT-32** no tienen unison (como los instrumentos originales): la sección no aparece en sus capas. Los ruidos (NOISE, PINK) tampoco hacen unison.
+  - **Pantalla OSC (wavetables):** los botones **2D / 3D / ESPECTRO** de su esquina cambian la vista:
+    - **2D:** dos ciclos de lo que suena, con el morph espectral y la distorsión de fase ya aplicados;
+    - **3D:** todos los fotogramas de la tabla en perspectiva (el primero delante) y el actual iluminado en su posición;
+    - **ESPECTRO:** los armónicos 1–64 del ciclo actual, en dB (0 dB = el más fuerte).
+    - Con el motor **WAVETABLE**, **arrastra la pantalla en vertical** para mover la **POSICIÓN** (**Mayús** para ajuste fino). La pantalla muestra el valor de los knobs, sin la modulación.
+  - **MORPH ESPECTRAL y DISTORSIÓN DE FASE (motor WAVETABLE, tarjeta OSCILADOR):** cambian cómo se lee la tabla. Con los dos en **OFF** la tabla suena exactamente como antes; sus knobs se ven atenuados y la tarjeta no cambia de tamaño al elegir un tipo.
+    - **MORPH ESPECTRAL:** cada voz reconstruye su ciclo a partir de los armónicos de la tabla, con **TIPO** y **AMOUNT**:
+      - **VOCODE** y **FORM SCALE** desplazan los formantes sin cambiar la afinación;
+      - **HARM SCALE** separa o junta los armónicos y **INHARM SCALE** los estira hasta sonar a campana;
+      - **SMEAR** difumina los armónicos y **RANDOM AMP** cambia su nivel al azar (AMOUNT recorre 16 combinaciones);
+      - **LOW PASS** y **HIGH PASS** son filtros perfectos sobre los armónicos;
+      - **PHASE DISP** gira sus fases (sonido hueco, tipo «láser»);
+      - **SHEPARD** funde el ciclo con su octava superior;
+      - **SKEW** hace que cada banda lea otro fotograma (solo en tablas de varios fotogramas).
+      - En VOCODE, FORM SCALE, HARM SCALE, INHARM SCALE y PHASE DISP el centro de AMOUNT no cambia nada.
+    - **DISTORSIÓN DE FASE:** dobla la fase con la que se lee el ciclo, con **TIPO**, **AMOUNT** y **FASE** (dónde empieza el efecto dentro del ciclo):
+      - **SYNC** (como un hard sync) y **FORMANT** (sync con ventana, sin chasquido);
+      - **QUANTIZE** (escalones, tipo bitcrusher), **BEND** y **SQUEEZE** (aceleran una parte del ciclo);
+      - **PULSE** (lee el ciclo en una parte del periodo y deja el resto en silencio).
+      - En SYNC, BEND y SQUEEZE el centro de AMOUNT no cambia nada.
+    - Los dos **AMOUNT** son destinos de modulación, también por voz (por ejemplo VELOCITY → SPECTRAL con LOW PASS: las notas suaves suenan más oscuras).
+    - Al mover el AMOUNT o la posición, el ciclo nuevo entra con un fundido de 5 ms (sin clics). Con morph espectral, todas las copias del unison comparten el ciclo de la voz, así que **FRAMES** no se aplica.
+    - El morph espectral solo calcula mientras algo cambia (AMOUNT, posición, tabla o nota): con los controles quietos no cuesta más que la tabla normal.
+  - **Rendimiento (WAVETABLE):** como en Vital, cada voz prepara **un ciclo** de la tabla (la posición, el nivel de detalle para su nota y el morph espectral ya aplicados) y las copias del unison solo lo leen. Referencia en un núcleo, 48 kHz, sin efectos: 2 capas × 6 notas × 8 copias ≈ 9 % (también con FRAMES, morph espectral o la posición moviéndose: 10–12 %); con 16 copias ≈ 13 % (antes 57 % y 108 %). Las distorsiones de fase añaden algo de coste por copia (BEND ≈ +7 % en ese mismo ejemplo).
+
+### OSC B · C y FILTRO 2 · ENV (motores SUSTRACTIVA y WAVETABLE)
+
+- **OSC B·C** (primera pestaña inferior): la **MEZCLA** (nivel del oscilador principal, **RING A×B** y **FM C→B**) y dos osciladores más, **OSC B** y **OSC C**. Cada uno tiene su **modelo**:
+  - **CLASSIC** (pulso → saw → doble saw, con ancho y sub), **SINE** (8 formas, feedback, fold), **WAVETABLE** (cualquier tabla, posición y formante), **FM** (ratio, índice, feedback), **STRING** (cuerda pulsada / frotada), **NOISE** (correlación y tono) y **SUPER** (7 saws);
+  - OCTAVA, SEMITONOS, FINO, NIVEL y **SYNC** al oscilador principal.
+- **FILTRO 2·ENV** (segunda pestaña):
+  - **FILTRO 2** con los mismos 15 tipos, en **SERIE** (FILTRO 1 → WAVESHAPER → FILTRO 2) o en **PARALELO**;
+  - **WAVESHAPER** de 8 curvas (SOFT, HARD, ASYM, SINE, FOLD, DIGITAL, FUZZ, RECT) con DRIVE;
+  - **ENV AMP** y **ENV FILTRO** con dos motores: **ANALOG** (la de siempre) o **DIGITAL** (tiempos lineales con forma por etapa: RÁPIDA, LINEAL, LENTA).
+- **LFO:** 8 formas (incluye RAMP ↓ y ENV), **DEFORM**, **FASE** de inicio, **FASE AL AZAR** y **UNIPOLAR**.
+
+### Editores DX7 y MT-32
+
+- Con el motor **FM · DX7**, la pestaña **EDITOR DX7** edita la voz completa: nombre, algoritmo, feedback, transposición, operadores encendidos y, por operador, nivel, coarse / fine, detune, modo, velocidad, envolvente (R1–R4, L1–L4) y escalado; además la PITCH EG y el LFO. Suena al instante y se guarda con el patch.
+- Con el motor **LA · MT-32**, la pestaña **EDITOR MT-32** edita el timbre completo: estructuras de los parciales, parciales encendidos y, por parcial, WG, pitch env, LFO, TVF y TVA.
+  - **EDITAR ESTE TIMBRE** copia el timbre de la ROM para editarlo; **VOLVER A ROM** vuelve al timbre original.
+  - Los motores DX7 (msfa / Dexed) y MT-32 (Munt) no se modifican: el editor solo cambia los datos de la voz, como un editor por sysex.
+- Los **patches D-50** se cargan en **LA · MT-32**: cada tono es un timbre MT-32 editable (Upper en la capa A, Lower en la B). Los parciales sintéticos son fieles; los PCM se tocan como parciales sintéticos porque la ROM de ondas del D-50 no está disponible.
+- **Sin ROMs del MT-32** los patches D-50 y los timbres se cargan, se editan y se guardan, pero no suenan: el editor y la biblioteca D-50 lo avisan.
+
+### Wavetables (Surge, Vital y .wt)
+
+- El selector de wavetable tiene tres grupos: **FÁBRICA**, **SURGE XT** (28 tablas incluidas, de Surge XT, GPL-3) e **IMPORTADAS**.
+- En **FUENTE**, con el motor **WAVETABLE**, la onda **WAVETABLE** del modo SUSTRACTIVA o un OSC B / C en modo WAVETABLE, pulsa **IMPORTAR** y elige un archivo **.vitaltable** (Vital) o **.wt** (Surge y formato compatible).
+- La tabla se guarda en la carpeta de datos del usuario y aparece bajo **IMPORTADAS**, con su número de fotogramas. Sigue disponible tras reiniciar y en todos los programas.
+- Se admiten las fuentes de Vital **Wave**, **Line** y **Audio File**, con interpolación por tiempo o espectral. Los modificadores (Phase, Wave Window, Frequency Filter…) se ignoran y se avisa al importar.
+- Las tablas animadas (varios fotogramas) se recorren con el knob **POSICIÓN** del OSCILADOR, que puedes modular como cualquier otro knob (LFO, MATRIZ, rueda **WT MORPH**). En las tablas de un solo fotograma ese knob es **MORPH**, una mezcla hacia la tabla siguiente.
+- La pantalla OSC dibuja la tabla real en la posición elegida.
+- El banco admite hasta **192 tablas** entre las de fábrica, las de Surge y las importadas.
 - **Pestañas inferiores:**
+  - **OSC B·C** y **FILTRO 2·ENV** (o el editor DX7 / MT-32);
   - **LFO** y **MATRIZ** (modulación);
+    - Arrastra una fuente del riel **MOD** a un knob, o créala en la MATRIZ.
+    - Las fuentes **globales** (rueda, bend, aftertouch, LFO A–D, RANDOM, macros) mueven el knob para toda la capa.
+    - Las fuentes **POR VOZ** dan un valor distinto a cada nota: **VELOCITY**, **KEY**, **AMP ENV**, **FILTER ENV**, **VOICE LFO** (la LFO de la capa, que vuelve a empezar en cada nota) y **VOICE RAND** (un valor al azar por nota).
+    - Llegan a cutoff, nivel, pan y pitch, y también a resonancia, FILT ENV, filtro 2, DRIVE, SHAPER, HPF, MORPH / POSICIÓN, PW, OSC2, los niveles de OSC A / B / C, RING, FM C→B, P1–P3 de OSC B y C, FINE y los tiempos de las dos envolventes. Por ejemplo: velocidad → ataque más lento en las notas suaves, o VOICE RAND → FINE para una afinación distinta en cada nota.
+    - El resto de knobs (glide, unison, efectos de la capa…) solo aceptan fuentes globales.
+    - Las fuentes por voz solo existen en **SUSTRACTIVA** y **WAVETABLE**. En **DX7** y **MT-32** la velocidad y las envolventes las gestionan sus operadores o su timbre; ahí se usan fuentes globales (nivel, pan, FINE).
+    - **VOICE LFO** usa la forma, la velocidad, el retardo y el fade de la LFO de la capa (LFO A para la capa A…), y necesita esa LFO encendida.
   - **EXPRESIÓN** (rueda, aftertouch, transitorios);
   - **VOICE** (poly / mono / legato, glide);
-  - **SEQ** (secuenciador de 16 pasos) e **INSERTS** (efectos de la capa, EQ).
+  - **SEQ** (secuenciador de 16 pasos) e **INSERTS**: la EQ y los 6 efectos propios de la capa (los efectos compartidos están en **FX RACK**, sección 9).
 
 > Las voces **DX7** y **MT-32** del buscador se cargan en **una capa**; los presets y los patches **D-50** reemplazan **las cuatro** (sección 4).
 
@@ -307,12 +419,40 @@ El selector **TIEMPO** decide de dónde sale el tiempo del eco. Solo aparecen la
 
 Los delays creados con versiones anteriores conservan su forma de calcular el tiempo; el selector muestra los modos que admiten.
 
-### Efectos de bus (SYNTH BUS y ORGAN BUS)
+### Efectos del synth y del órgano: INSERTS y RACK
 
-En **FX / MIX → MODULE FX**, o en la pestaña **FX RACK** del synth y del órgano (**SYNTH BUS FX / ORGAN BUS FX**), cada módulo tiene su propia cadena: modulación (chorus, phaser, tremolo, flanger), delay, reverb y drive / auto-pan.
-- Los **SENDS** de cada capa (A–D en el synth) deciden cuánto llega a cada bus.
-- Al apagar un efecto de bus, su cola termina de sonar sin cortes.
-- Los efectos globales para todo el sonido están en **MASTER RACK**.
+Cada módulo (PIANO, SYNTH, ORGAN) tiene a la izquierda una **barra lateral** con cuatro botones: **EDITOR**, **KEYZONES**, **FX RACK** y **LIBRERÍA**. Abajo están el enlace a la vista general (**TODAS ↗** o **FX / MIX ↗**) y el medidor de salida del módulo.
+
+**LIBRERÍA** abre el buscador de sonidos del módulo dentro de la misma vista, sin ventana encima. Con **ESC** o **×** vuelves a la sección donde estabas (por ejemplo, FX RACK).
+
+En el synth hay dos niveles de efectos:
+
+| Dónde | Qué es | De quién |
+|---|---|---|
+| **EDITOR › INSERTS** (cada capa) | EQ + 6 efectos en serie | **solo de esa capa**: cada capa A–D tiene los suyos |
+| **FX RACK** (RACK DEL SYNTH) | EQ sobre la mezcla + 5 slots de cualquier efecto; la vista **MEZCLADORA** decide cuánto de cada capa entra a cada slot (cada slot devuelve su efecto sumado a la mezcla) | **compartido por las 4 capas** |
+
+- **FX RACK** tiene dos vistas, arriba a la izquierda: **EFECTOS** (la EQ y los 5 slots con sus ajustes) y **MEZCLADORA**.
+- **La cadena** (en EFECTOS, arriba): muestra el orden de la señal, **IN → EQ → 1 … 5 → OUT**:
+  - **arrastra** un slot sobre otro para moverlo, con sus ajustes y sus envíos (con el teclado: **Alt + ← / →**);
+  - el LED de cada slot lo enciende o lo apaga;
+  - un clic en el nombre lleva al panel del slot.
+- Los slots vacíos ocupan una columna estrecha y los que tienen efecto se reparten el resto del ancho.
+- Un slot apagado, o un canal de la MEZCLADORA apagado, se ve atenuado pero sigue editable. Al pasar el ratón o enfocarlo vuelve a verse normal.
+- **MEZCLADORA** muestra un canal por capa, como una mesa de mezclas: las 4 capas del synth (A–D) o las 5 capas del piano. Cada canal tiene, de arriba abajo:
+  - **ON** y **GAIN** de la capa;
+  - **ENVÍOS**: una perilla por slot del rack, con el número y el efecto del slot (por ejemplo «1 REVERB»). Las de slots vacíos o apagados se ven atenuadas y no suenan;
+  - **PAN**;
+  - el fader **VOL** (solo volumen) con su medidor.
+- El sonido directo de la capa sale siempre por el fader; los envíos solo deciden cuánto entra a cada efecto.
+- Para poner una reverb solo en la capa B: añade una REVERB a un slot del rack y, en **MEZCLADORA**, deja el envío de ese slot en 0 % en A, C y D.
+- El rack se guarda con el preset de usuario y con el Program.
+- El órgano es una sola capa y no tiene vista MEZCLADORA: cada slot ocupado muestra bajo su selector la perilla **ENVÍO** (cuánto del órgano entra a ese efecto).
+- **Efectos de envío antiguos:** las versiones anteriores tenían además un juego de efectos de envío por módulo (SYNTH BUS / ORGAN BUS). Ya no existen: al cargar un preset, Program o patch D-50 que los usaba, cada efecto activo pasa a un slot libre del rack con los mismos ajustes y envíos, y suena igual.
+  - Si un efecto antiguo no tenía envío desde ninguna capa (no sonaba), se apaga sin ocupar slot. Era el caso de los presets de fábrica del banco anterior.
+  - Si el rack ya tiene los 5 slots ocupados, el efecto antiguo sigue sonando y **FX RACK** lo avisa con un botón **QUITARLO**.
+- Al apagar un efecto, su cola termina de sonar sin cortes.
+- Los efectos globales para todo el sonido están en **MASTER RACK** (FX / MIX). Su vista **MEZCLADORA** tiene un canal por módulo (PIANO, SYNTH, ORGAN) con sus envíos a los 5 slots master, PAN y fader.
 
 ### Shimmer Atmosphere v5
 
@@ -431,7 +571,7 @@ Algunos parámetros se pueden mapear también a pads o pedales: **PROGRAM 1–8*
 - Los **SF2** se leen directamente del archivo, sin caché: cargan en milisegundos y no ocupan espacio extra en disco. Se admiten bancos de hasta 1 GB de audio.
 - Los **SFZ** usan WAV de 16 bits, 24 bits o float. Se cargan en paralelo y quedan en la caché PCM para la siguiente vez.
 
-Sin ROMs del MT-32, usa los presets **LA32** del synth, que generan un parcial LA32 por síntesis.
+Sin ROMs del MT-32, las capas LA · MT-32 y los patches D-50 no suenan (se pueden editar y guardar igualmente).
 
 **Si mueves o renombras la carpeta de muestras** (o cambias de disco): **LIBRARY → SAMPLE SOURCES → Reubicar una carpeta movida o renombrada**.
 1. **Carpeta anterior:** la ruta donde estaban. Usa **EXPLORAR…** o, si ya no existe, escríbela.

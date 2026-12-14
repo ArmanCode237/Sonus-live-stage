@@ -85,6 +85,9 @@ private:
     void registerPianoRoutes();
     void registerSoundRoutes();
     void registerSynthRoutes();
+    /** v37: imported Vital wavetables (user data /wavetables, order kept by index.json). */
+    void loadUserWavetables();
+    json wavetableListJson();
     void registerDx7Routes();
     void registerEngineRoutes();
     void registerOrganRoutes();
@@ -269,6 +272,8 @@ private:
     // v35: removes shimmer slots stored by the retired v1–v4 engines from the user's
     // Programs, Performances and module presets (backup "<file>.before-shimmer-v5.bak").
     void retireOldShimmersV35();
+    // v40: the rebuilt factory bank (StageApp.cpp) - old factory numbers no longer apply.
+    void migrateFactoryBankV40();
 
     // V17 modular presets: only the selected module and its own Studio rack.
     const std::string pianoPresetsPath = stageUserPresetFile("piano");
@@ -276,7 +281,9 @@ private:
     const std::string factoryOverridesPath = (stageUserDataDir()/"presets/synth/user/factory_overrides.json").string();
     // Factory patches: explicit runtime/version diagnostics for the browser.
     static constexpr int kFactoryPresetCount = SonusDSP::SYNTH_FACTORY_PRESET_COUNT;
-    const std::string factoryBuild = "SONUS 32.3 / Factory API 10 (184 JSON factory files: 96 designs + 48 vintage + 24 DX7 + 16 LA32; mod matrix, 303 sequencer)";
+    // Factory bank id stored in factory_overrides.json ("bank"): edits are keyed by preset number.
+    static constexpr const char* kFactoryBank = "v40";
+    const std::string factoryBuild = "SONUS 40 / Factory API 11 (128 JSON factory files designed for the v39 engines; studio rack FX, mod matrix, 303 sequencer)";
     // Dedicated synth / organ presets (unified, no duplicates).
     const std::string synthPresetsPath = stageUserPresetFile("synth");
     const std::string organPresetsPath = stageUserPresetFile("organ");

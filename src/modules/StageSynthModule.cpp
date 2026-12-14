@@ -1,4 +1,5 @@
 #include "StageSynthModule.h"
+#include <complex>
 #include "../dsp/FastMath.h"
 #include <cmath>
 #include <algorithm>
@@ -34,84 +35,247 @@ inline float SingleSynthLayer::naiveSquare(double phase) {
     return (phase < 0.5) ? 0.75f : -0.75f;
 }
 
-float SingleSynthLayer::readWavetable(int idx, double phase, double step) const {
+float SingleSynthLayer::readWavetable(int idx, double phase, double step, float position) const {
     if (!wtBank_ || wtBank_->empty()) return 0.f;
     const auto& wt = (*wtBank_)[std::clamp(idx,0,int(wtBank_->size())-1)];
+    if (!wt.mips || wt.mips->empty()) return 0.f;
     const double p = (phase - std::floor(phase)) * SYNTH_WAVETABLE_SIZE;
     const int index = int(p) & (SYNTH_WAVETABLE_SIZE-1);
     const int next = (index+1)&(SYNTH_WAVETABLE_SIZE-1);
     const float fraction = float(p - std::floor(p));
     // Prevent harmonics above Nyquist at high pitches, smoothly crossfade mips.
-    const float maxHarmonics = 0.45f / std::max(0.00001f,float(step));
     // v37: +1 level, so neither crossfaded mip carries harmonics above the limit (the lower
     // level used to hold up to twice as many and folded back). With the 2x oscillators the
     // limit is ~43 kHz, so the audible band keeps every harmonic up to ~21 kHz.
-    const float lod = std::clamp(std::log2(128.f/std::max(1.f,maxHarmonics)) + 1.f,0.f,7.f);
-    const int a=int(lod), b=std::min(7,a+1);
+    constexpr float topHarmonic = float(SYNTH_WAVETABLE_SIZE / 2);
+    const float maxHarmonics = 0.45f / std::max(0.00001f,float(step));
+    const float lod = std::clamp(std::log2(topHarmonic/std::max(1.f,maxHarmonics)) + 1.f,0.f,float(SYNTH_WT_MIPS-1));
+    const int a=int(lod), b=std::min(SYNTH_WT_MIPS-1,a+1);
     const float amount=lod-a;
-    const auto linear=[&](int mip){return wt.mip[mip][index]*(1.f-fraction)+wt.mip[mip][next]*fraction;};
-    return linear(a)*(1.f-amount)+linear(b)*amount;
+    const auto& frames = *wt.mips;
+    auto readFrame=[&](const WavetableMips& m){
+        const auto linear=[&](int mip){return m[mip][index]*(1.f-fraction)+m[mip][next]*fraction;};
+        return linear(a)*(1.f-amount)+linear(b)*amount;
+    };
+    if (frames.size() == 1) return readFrame(frames[0]);
+    // Multi-frame table (v37): position 0..1 scans the frames, adjacent frames crossfaded.
+    const float f = std::clamp(position, 0.f, 1.f) * float(frames.size() - 1);
+    const int fa = std::min(int(f), int(frames.size()) - 1), fb = std::min(fa + 1, int(frames.size()) - 1);
+    const float w = f - float(fa);
+    const float va = readFrame(frames[size_t(fa)]);
+    return w > 1e-4f ? va + (readFrame(frames[size_t(fb)]) - va) * w : va;
+}
+
+// v39: one band-limited cycle of a table at `position` (frames of a multi-frame table, or
+// this table towards the next one for a single-frame table), mixed from the mip levels for
+// lastHarm harmonics: what readWavetable gives at that step, prepared once.
+void SingleSynthLayer::mixWtCycle(const std::vector<Wavetable>& bank, int index, float position, int lastHarm, float* out) {
+    index = std::clamp(index, 0, int(bank.size()) - 1);
+    const auto& wt = bank[size_t(index)];
+    const float pos = std::clamp(position, 0.f, 1.f);
+    if (!wt.mips || wt.mips->empty()) { std::fill(out, out + SYNTH_WAVETABLE_SIZE + 1, 0.f); return; }
+    const auto& frames = *wt.mips;
+    constexpr float topHarmonic = float(SYNTH_WAVETABLE_SIZE / 2);
+    const float lod = std::clamp(std::log2(topHarmonic / std::max(1.f, float(lastHarm))) + 1.f, 0.f, float(SYNTH_WT_MIPS - 1));
+    const int la = int(lod), lb = std::min(SYNTH_WT_MIPS - 1, la + 1);
+    const float am = lod - float(la);
+    const float* src[4] = {};
+    float wgt[4] = {};
+    int count = 0;
+    auto add = [&](const WavetableMips& m, float w) {
+        if (w <= 0.f) return;
+        src[count] = m[size_t(la)].data(); wgt[count++] = w * (1.f - am);
+        if (am > 0.f) { src[count] = m[size_t(lb)].data(); wgt[count++] = w * am; }
+    };
+    if (frames.size() > 1) {
+        const float f = pos * float(frames.size() - 1);
+        const int fa = std::min(int(f), int(frames.size()) - 1), fb = std::min(fa + 1, int(frames.size()) - 1);
+        const float w = f - float(fa);
+        if (w > 1e-4f) { add(frames[size_t(fa)], 1.f - w); add(frames[size_t(fb)], w); }
+        else add(frames[size_t(fa)], 1.f);
+    } else {
+        const auto& nx = bank[size_t((index + 1) % int(bank.size()))];
+        add(frames[0], 1.f - pos);
+        if (pos > 0.f && nx.mips && !nx.mips->empty()) add((*nx.mips)[0], pos);
+    }
+    if (count == 0) { std::fill(out, out + SYNTH_WAVETABLE_SIZE + 1, 0.f); return; }
+    const float* s0 = src[0]; const float w0 = wgt[0];
+    for (int n = 0; n < SYNTH_WAVETABLE_SIZE; ++n) out[n] = s0[n] * w0;
+    for (int c = 1; c < count; ++c) {
+        const float* sc = src[c]; const float wc = wgt[c];
+        for (int n = 0; n < SYNTH_WAVETABLE_SIZE; ++n) out[n] += sc[n] * wc;
+    }
+    out[SYNTH_WAVETABLE_SIZE] = out[0];
+}
+
+// v39 FRAMES spread: one cycle per unison copy (each at its own frame), in the pool the
+// module allocates while the layer needs it (maintainEngines). All copies are rebuilt
+// together and share the voice's crossfade state.
+bool SingleSynthLayer::wtCopyBuild(SynthPolyVoice& v, int voice, const std::vector<Wavetable>& bank, int index,
+                                   float position, int lastHarm, int copies, const float* frameOff, float spread) {
+    if (bank.empty() || !wtCopyPool) return false;
+    const int idx = std::clamp(index, 0, int(bank.size()) - 1);
+    if (!bank[size_t(idx)].mips) return false;
+    const int target = v.wtsValid ? 1 - v.wtsCur : v.wtsCur;
+    for (int k = 0; k < copies; ++k) {
+        float* out = wtCopyBuffer(voice, k, target);
+        mixWtCycle(bank, idx, position + frameOff[k], lastHarm, out);
+        if (!v.wtsValid) std::copy(out, out + SYNTH_WAVETABLE_SIZE + 1, wtCopyBuffer(voice, k, 1 - target));
+    }
+    if (!v.wtsValid) { v.wtsT = 1.f; v.wtsValid = true; }
+    else { v.wtsCur = target; v.wtsT = 0.f; }
+    v.wtsAmt = 0.f; v.wtsPos = std::clamp(position, 0.f, 1.f); v.wtsHarm = lastHarm; v.wtsType = 0;
+    v.wtsSrc = bank[size_t(idx)].mips.get();
+    v.wtsN = copies; v.wtsFs = spread; v.wtsMode = 1;
+    return true;
+}
+
+// v39 per-voice cycle of the WAVETABLE engine (Vital's method): the voice reads one
+// prepared, band-limited cycle; every unison copy only interpolates it.
+//  - type 0: the frames at `position` (or this table towards the next one for a
+//    single-frame table) mixed from the mip levels for lastHarm (no FFT, ~1 us);
+//  - type > 0: the spectral morph, rebuilt from the frame spectra (inverse FFT).
+// The first build of a note fills both cycles; later builds go to the other cycle and the
+// render crossfades to it in 5 ms.
+bool SingleSynthLayer::wtSpecBuild(SynthPolyVoice& v, int voice, const std::vector<Wavetable>& bank, int index,
+                                   float position, int type, float amount, int lastHarm) {
+    if (bank.empty() || wtsPool_.empty()) return false;
+    index = std::clamp(index, 0, int(bank.size()) - 1);
+    const auto& wt = bank[size_t(index)];
+    const float pos = std::clamp(position, 0.f, 1.f);
+    if (type == 0) {
+        if (!wt.mips || wt.mips->empty()) return false;
+        const int target = v.wtsValid ? 1 - v.wtsCur : v.wtsCur;
+        float* out = wtsBuffer(voice, target);
+        mixWtCycle(bank, index, pos, lastHarm, out);
+        if (!v.wtsValid) {
+            std::copy(out, out + SYNTH_WAVETABLE_SIZE + 1, wtsBuffer(voice, 1 - target));
+            v.wtsT = 1.f;
+            v.wtsValid = true;
+        } else {
+            v.wtsCur = target;
+            v.wtsT = 0.f;
+        }
+        v.wtsAmt = amount; v.wtsPos = pos; v.wtsHarm = lastHarm; v.wtsType = 0;
+        v.wtsSrc = wt.mips.get(); v.wtsMode = 0;
+        return true;
+    }
+    if (!wt.spectra || wt.spectra->empty()) return false;
+    const auto& fr = *wt.spectra;
+    const wtspec::Spectrum* a = &fr[0];
+    const wtspec::Spectrum* b = nullptr;
+    float w = 0.f;
+    if (fr.size() > 1) {
+        const float f = pos * float(fr.size() - 1);
+        const int fa = std::min(int(f), int(fr.size()) - 1), fb = std::min(fa + 1, int(fr.size()) - 1);
+        a = &fr[size_t(fa)]; b = &fr[size_t(fb)]; w = f - float(fa);
+    } else {
+        const auto& nx = bank[size_t((index + 1) % int(bank.size()))];
+        if (nx.spectra && !nx.spectra->empty()) { b = &(*nx.spectra)[0]; w = pos; }
+    }
+    wtspec::blend(*a, b, w, wtsBlend_);
+    const int target = v.wtsValid ? 1 - v.wtsCur : v.wtsCur;
+    float* out = wtsBuffer(voice, target);
+    wtspec::build(type, amount, wtsBlend_, fr.size() > 1 ? &fr : nullptr, pos, lastHarm, wtsWork_, out);
+    if (!v.wtsValid) {
+        std::copy(out, out + SYNTH_WAVETABLE_SIZE + 1, wtsBuffer(voice, 1 - target));
+        v.wtsT = 1.f;
+        v.wtsValid = true;
+    } else {
+        v.wtsCur = target;
+        v.wtsT = 0.f;
+    }
+    v.wtsAmt = amount; v.wtsPos = pos; v.wtsHarm = lastHarm; v.wtsType = type;
+    v.wtsSrc = wt.spectra.get(); v.wtsMode = 0;
+    return true;
+}
+
+// v39 unison layout (after Vital's SynthOscillator: setPhaseIncMults / setAmplitude).
+// Copy k of n sits at t = 2k/(n-1) - 1 (-1..1). Its detune is sign(t) * curve(|t|) * DETUNE
+// cents, where curve is Vital's powerScale with DETUNE POWER. Copies pair up from the centre
+// (pair 0 = the centre copy, or the two innermost ones); STACK multiplies each pair's pitch
+// and BLEND sets the level of every pair but the first. Copies are panned over
+// +/-0.8 x SPREAD (the old per-voice unison range). Level: 1/sqrt(sum g^2) once the copies
+// drift apart, 1/sum g while they are still in phase (DETUNE < 3 cents, no stack), as the
+// v37 per-voice unison did.
+const SingleSynthLayer::UniLayout& SingleSynthLayer::uniLayout(int n, const SynthLayerConfig& c) {
+    n = std::clamp(n, 1, SYNTH_MAX_UNISON_COPIES);
+    UniLayout& L = uniLayouts_[size_t(n)];
+    if (uniLayoutValid_[size_t(n)]) return L;
+    uniLayoutValid_[size_t(n)] = true;
+    static constexpr double kFifth = 1.49830707688, kMaj3 = 1.25992104989, kMin3 = 1.189207115;
+    static constexpr double kStack[SYNTH_UNISON_STACK_COUNT][8] = {
+        {1, 1, 1, 1, 1, 1, 1, 1},
+        {.5, 1, 1, 1, 1, 1, 1, 1},
+        {.25, 1, 1, 1, 1, 1, 1, 1},
+        {1, 2, 1, 2, 1, 2, 1, 2},
+        {1, 2, 4, 1, 2, 4, 1, 2},
+        {1, kFifth, 2, 1, kFifth, 2, 1, kFifth},
+        {1, kFifth, 2, 2 * kFifth, 4, 1, kFifth, 2},
+        {1, kMaj3, kFifth, 2, 1, kMaj3, kFifth, 2},
+        {1, kMin3, kFifth, 2, 1, kMin3, kFifth, 2},
+        {1, 2, 3, 4, 5, 6, 7, 8},
+        {1, 3, 5, 7, 9, 11, 13, 15}};
+    const double detune = std::clamp(double(c.unisonDetune), 0.0, 100.0);
+    const double power = std::clamp(double(c.uniPower), -5.0, 5.0);
+    const float blend = std::clamp(c.uniBlend, 0.f, 1.f);
+    const float spread = std::clamp(c.unisonSpread, 0.f, 1.f);
+    const int stack = std::clamp(c.uniStack, 0, SYNTH_UNISON_STACK_COUNT - 1);
+    const float frameSpread = std::clamp(c.uniFrameSpread, 0.f, 1.f);
+    L.n = n;
+    L.center = n / 2;
+    float s1 = 0.f, s2 = 0.f;
+    for (int k = 0; k < n; ++k) {
+        const double t = n > 1 ? 2.0 * k / (n - 1) - 1.0 : 0.0;
+        const double a = std::abs(t);
+        const double curved = std::abs(power) < 1e-3 ? a : (std::exp(power * a) - 1.0) / (std::exp(power) - 1.0);
+        const double cents = (t < 0 ? -1.0 : 1.0) * curved * detune;
+        const int d = std::abs(2 * k - (n - 1));
+        const int pair = std::min(7, (n % 2) ? d / 2 : (d - 1) / 2);
+        L.ratio[size_t(k)] = std::exp2(cents / 1200.0) * kStack[stack][pair];
+        const float g = pair == 0 ? 1.f : blend;
+        const float p = float(t) * spread * .8f;
+        const float angle = (p + 1.f) * (PI_F * .25f);
+        L.gainL[size_t(k)] = g * std::cos(angle) * 1.41421356f;
+        L.gainR[size_t(k)] = g * std::sin(angle) * 1.41421356f;
+        L.frame[size_t(k)] = float(t) * frameSpread * .5f;
+        s1 += g; s2 += g * g;
+    }
+    const float coherence = stack == 0 ? 1.f - std::clamp(float(detune) / 3.f, 0.f, 1.f) : 0.f;
+    const float norm = n == 1 ? 1.f : 1.f / std::sqrt(std::max(1e-6f, s2)) *
+        std::pow(std::max(1.f, s1 / std::sqrt(std::max(1e-6f, s2))), -coherence);
+    for (int k = 0; k < n; ++k) { L.gainL[size_t(k)] *= norm; L.gainR[size_t(k)] *= norm; }
+    if (n == 1) { L.ratio[0] = 1.0; L.gainL[0] = L.gainR[0] = 1.f; L.frame[0] = 0.f; }   // exactly one oscillator
+    return L;
 }
 
 void SingleSynthLayer::init(float sr) {
     runCfg = cfg;
     if (!dx7) dx7 = std::make_shared<Dx7LayerEngine>();
     dx7Buffer.assign(8192, 0.0f);
-    // MT-32 runs at the host rate through libmt32emu's converter: rebuilt per rate.
-    mt32 = Mt32LayerEngine::create(sr > 8000.0f ? sr : 48000.0f);
+    // v39: the MT-32 emulator is created by StageSynthModule::maintainEngines (control
+    // thread) only while this layer is LA · MT-32 and on; rebuilt there per rate.
+    mt32AppliedRevision = ~0u;
     mt32BufferR.assign(8192, 0.0f);
     heldKeys.reserve(128);                 // the audio thread never grows it
+    // v38: STRING delay lines and COMB filter lines, allocated once per voice.
+    for (auto& v : voices) {
+        for (auto& o : v.slot) o.str.assign(4096, 0.f);
+        v.f1.comb.assign(v38::COMB_SIZE, 0.f);
+        v.f2.comb.assign(v38::COMB_SIZE, 0.f);
+        v.f1R.comb.assign(v38::COMB_SIZE, 0.f);
+        v.f2R.comb.assign(v38::COMB_SIZE, 0.f);
+    }
+    // v39: spectral morph cycles (2 per voice) and the FFT / random tables (built here,
+    // not on the audio thread).
+    wtsPool_.assign(size_t(SYNTH_MAX_VOICES_PER_LAYER) * 2 * (SYNTH_WAVETABLE_SIZE + 1), 0.f);
+    (void)wtspec::fftTables();
+    (void)wtspec::randomStages();
+    (void)wtspec::binOctaves();
     sr_ = (sr > 8000.0f) ? sr : 48000.0f;
     filter.reset();
     reset();
 }
-
-// ---------------------------------------------------------------- LA32 partial
-// Roland LA32 synthesized partial (MT-32 / D-50 generation), reimplemented from the
-// waveform algorithm documented by the Munt project (LA32FloatWaveGenerator, LGPL):
-// the "filter" is not a filter. The square wave is built from two cosine slopes whose
-// length is set by the cutoff (16 units per octave above the note, 128 = the note
-// itself), resonance adds a decaying sine burst after every edge, and the sawtooth is
-// the square multiplied by a cosine at the note frequency. Below cutoff 128 the
-// partial is attenuated 12 dB per octave.
-namespace {
-constexpr float kLa32Pi = 3.14159265358979f;
-const float kLa32ResDecay[8] = {31.f, 16.f, 12.f, 8.f, 5.f, 3.f, 2.f, 1.f};
-
-float la32Partial(double phase, float waveLen, float cutoff, float pulseLenFactor,
-                  float resAmpBase, float resDecay, bool sawtooth) {
-    float cosineLen = 0.5f * waveLen;
-    if (cutoff > 128.f) cosineLen *= std::exp2((cutoff - 128.f) / -16.f);
-    cosineLen = std::max(cosineLen, 1.0f);
-    const float resAmp = (cutoff >= 128.f && cutoff < 144.f)
-        ? resAmpBase * std::sin(kLa32Pi * (cutoff - 128.f) / 32.f) : resAmpBase;
-    const float wavePos = float(phase) * waveLen;
-    float rel = wavePos + 0.5f * cosineLen;
-    if (rel > waveLen) rel -= waveLen;
-    const float hLen = std::max(0.f, pulseLenFactor * waveLen - cosineLen);
-    float square;
-    if (rel < cosineLen) square = -std::cos(kLa32Pi * rel / cosineLen);
-    else if (rel < cosineLen + hLen) square = 1.f;
-    else if (rel < 2.f * cosineLen + hLen) square = std::cos(kLa32Pi * (rel - (cosineLen + hLen)) / cosineLen);
-    else square = -1.f;
-    float sample = square;
-    if (cutoff < 128.f) {
-        sample *= std::exp2(-0.125f * (128.f - cutoff));
-    } else if (resAmp > 0.f) {
-        float resSample = 1.f, decay = resDecay, r = wavePos;
-        if (!(r < cosineLen + hLen)) { resSample = -1.f; r -= cosineLen + hLen; decay += 0.25f; }
-        resSample *= std::sin(kLa32Pi * r / cosineLen);
-        float fade = std::exp2(-0.125f * decay * (r / cosineLen));
-        float window = wavePos;
-        if (!(wavePos < waveLen - 0.5f * cosineLen)) window -= waveLen;
-        else if (!(wavePos < hLen + 0.5f * cosineLen)) window -= cosineLen + hLen;
-        if (window < 0.5f * cosineLen) fade *= window < 0.f ? square * square : std::abs(square);
-        sample += resSample * resAmp * fade;
-    }
-    if (sawtooth) sample *= std::cos(2.f * kLa32Pi * float(phase));
-    return sample;
-}
-} // namespace
 
 // DX7 path (synthesisType 5): msfa renders the voices; the slots of `voices` only
 // keep the allocation state (key, held / released) shared with the other engines.
@@ -166,20 +330,6 @@ inline float fastTanh(float x) {
 inline float attackCoef(float sec, float sr) {
     return 1.f - std::exp(-1.7917595f / (std::max(.0005f, sec) * sr));
 }
-// FM4 algorithms. Bit j of mods[i] means operator j modulates operator i (0 = OP1).
-// Modulators always have a higher index, so evaluating OP4→OP1 is sufficient.
-struct Fm4Algorithm { uint8_t mods[4]; uint8_t carriers; };
-constexpr Fm4Algorithm FM4_ALGORITHMS[8] = {
-    {{0b0010, 0b0100, 0b1000, 0}, 0b0001},   // 0 STACK      4→3→2→1
-    {{0b0010, 0b1100, 0, 0}, 0b0001},        // 1 Y          (3+4)→2→1
-    {{0b0110, 0, 0b1000, 0}, 0b0001},        // 2 BRANCH     4→3→1 + 2→1
-    {{0b0010, 0, 0b1000, 0}, 0b0101},        // 3 2 STACKS   2→1, 4→3  (FM e-piano)
-    {{0b1000, 0b1000, 0b1000, 0}, 0b0111},   // 4 1→3        4→(1,2,3)
-    {{0, 0b0100, 0b1000, 0}, 0b0011},        // 5 STACK+1    4→3→2, 1
-    {{0, 0, 0b1000, 0}, 0b0111},             // 6 1 MOD      4→3, 1, 2
-    {{0, 0, 0, 0}, 0b1111},                  // 7 ADDITIVE
-};
-constexpr float FM4_MAX_INDEX = 5.0f;   // radians of phase modulation at level 1.0
 }
 
 void SingleSynthLayer::releaseAll() {
@@ -229,8 +379,23 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
     velAmp = std::clamp(velAmp, 0.15f, 1.5f);
 
     const int allowed=std::clamp(voiceLimit,1,SYNTH_MAX_VOICES_PER_LAYER);
-    int unison = std::clamp(cfg.unisonVoices, 1, std::min(SYNTH_MAX_UNISON,allowed));
-    float unisonNorm = 1.0f / std::sqrt(static_cast<float>(unison));
+    // v39: SUSTRACTIVA / WAVETABLE run their unison inside the oscillator (one voice, up to
+    // 16 copies of OSC A); DX7 keeps one voice per copy. Noise has nothing to detune.
+    const bool inOsc = cfg.synthesisType == 0 || cfg.synthesisType == 2;
+    int copies = std::clamp(cfg.unisonVoices, 1, SYNTH_MAX_UNISON_COPIES);
+    if (cfg.synthesisType == 0 && (cfg.waveType == 5 || cfg.waveType == 34)) copies = 1;
+    // v39: DX7 has no unison (one voice per note, as the instrument); engines 0 / 2 run it
+    // inside the oscillator. The per-voice copy path below only ever runs once now.
+    const int unison = 1;
+    // v37: unison voices only start out of phase as far as their detune can move them apart.
+    // A fixed random phase per voice (up to 35 % of a cycle) on near-identical copies is a
+    // static comb filter: with 4 voices at 0-3 cents, harmonics 2-12 dropped 6-36 dB and the
+    // colour changed from note to note. Now the spread grows with DETUNE (full above 25 ct),
+    // and the level normalisation follows the coherence: 1/N in phase, 1/sqrt(N) once the
+    // voices drift apart (3 ct and above: unchanged levels for the usual unison presets).
+    const float unisonCoherence = 1.0f - std::clamp(cfg.unisonDetune / 3.0f, 0.0f, 1.0f);
+    float unisonNorm = std::pow(static_cast<float>(unison), -(0.5f + 0.5f * unisonCoherence));
+    const double unisonPhaseSpread = 0.35 * std::clamp(double(cfg.unisonDetune) / 25.0, 0.0, 1.0);
 
     double keyOffset = (static_cast<double>(playedKey) - 60.0) * static_cast<double>(cfg.keyTrack);
     double pitchNote = 60.0 + keyOffset + cfg.octave * 12.0 + cfg.semitones + (cfg.detuneCents / 100.0);
@@ -294,6 +459,13 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
         if (cfg.synthesisType == 5 && dx7)
             dx7->noteOn(int(target - voices.data()), dx7MidiNote(cfg, playedKey), velocity);
         target->modCutMul = target->modAmpMul = target->modPitchMul = 1.f; target->modPanAdd = 0.f;
+        target->vmActive = false;
+        // v39 per-voice sources: the voice LFO restarts (set up at its first control tick)
+        // and the note draws its own random value.
+        target->vlfoElapsed = -1.0; target->vlfoValue = 0.f;
+        target->vlfoSeed = lcgNext(voiceRandSeed_ ^ 0x68E31DA4u);
+        voiceRandSeed_ = lcgNext(voiceRandSeed_);
+        target->noteRandom = lcgFloat(voiceRandSeed_);
         target->active = true;
         target->fastRelease = false;
         target->killFade = 1.0f;
@@ -307,7 +479,8 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
         target->filtEnv = 0.0f;
         target->velGain = velAmp;
         target->velNorm = vNorm;
-        target->unisonScale = unisonNorm;
+        target->unisonScale = inOsc ? 1.0f : unisonNorm;
+        target->uniCount = inOsc ? copies : 0;
         target->noiseFilterState = 0.0f;
         target->noiseSeed = (static_cast<uint32_t>(rawKey + 1) * 1664525u) ^
                             (static_cast<uint32_t>(velocity + 1) * 1013904223u) ^ (u + 17u);
@@ -334,7 +507,7 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
         uint32_t seed = static_cast<uint32_t>(rawKey) * 2654435761u
                       + static_cast<uint32_t>(velocity) * 2246822519u
                       + static_cast<uint32_t>(u) * 1013904223u + 0x9E3779B9u;
-        double jitter = (unison > 1) ? (((lcgNext(seed) & 0xFFFF) / 65536.0) * 0.35) : 0.0;
+        double jitter = (unison > 1) ? (((lcgNext(seed) & 0xFFFF) / 65536.0) * unisonPhaseSpread) : 0.0;
         double basePhase = cfg.phaseOffset + jitter;
         target->phase1 = basePhase - std::floor(basePhase);
         target->phase2 = (lcgNext(seed) & 0xFFFF) / 65536.0;
@@ -342,6 +515,31 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
         target->phaseSub = target->phase1;
         target->osDecimator.reset();   // v37: no oscillator history from the previous note
         for (auto& h : target->hyperPhase) { seed = lcgNext(seed); h = (seed & 0xFFFF) / 65536.0; }
+        if (inOsc) {
+            // Copy 0 starts exactly as the single oscillator did; the others get their own
+            // phase jitter (as far as DETUNE moves them apart), phases, noise and ANALOG offset.
+            for (int k = 0; k < copies; ++k) {
+                auto& c = target->uni[size_t(k)];
+                uint32_t cs = static_cast<uint32_t>(rawKey) * 2654435761u
+                            + static_cast<uint32_t>(velocity) * 2246822519u
+                            + static_cast<uint32_t>(k) * 1013904223u + 0x9E3779B9u;
+                const double cj = copies > 1 ? (((lcgNext(cs) & 0xFFFF) / 65536.0) * unisonPhaseSpread) : 0.0;
+                const double bp = cfg.phaseOffset + cj;
+                c.phase1 = bp - std::floor(bp);
+                c.phase2 = (lcgNext(cs) & 0xFFFF) / 65536.0;
+                c.phase3 = (lcgNext(cs) & 0xFFFF) / 65536.0;
+                c.phaseSub = c.phase1;
+                c.syncCarry = 0.f;
+                for (auto& h : c.hyperPhase) { cs = lcgNext(cs); h = (cs & 0xFFFF) / 65536.0; }
+                c.seed = cs ^ 0x5bd1e995u;
+                c.analogRatio = k == 0 ? 1.0 : std::exp2(double(std::clamp(cfg.analog, 0.f, 1.f)) * 4.0 * lcgFloat(cs) / 1200.0);
+            }
+            if (copies == 1) {
+                auto& c = target->uni[0];
+                c.phase1 = target->phase1; c.phase2 = target->phase2; c.phase3 = target->phase3;
+                c.phaseSub = target->phaseSub; c.hyperPhase = target->hyperPhase;
+            }
+        }
 
         // Analog character: a fixed per-note offset plus a slow random walk (see renderLayer).
         const float analog = std::clamp(cfg.analog, 0.f, 1.f);
@@ -362,6 +560,7 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
         target->transEnv = transient ? 1.f : 0.f;
         target->transPhase = 0.0;
         target->transBp1 = target->transBp2 = target->transLp = 0.f;
+        target->v38Start = true;
     }
 }
 
@@ -397,6 +596,149 @@ void SingleSynthLayer::setSustain(bool down) {
     }
 }
 
+// ---------------------------------------------------------------- v38 OSC B / OSC C
+// Models (Surge-inspired, own implementation): 1 CLASSIC (pulse -> saw -> double saw,
+// width, sub), 2 SINE (8 shapes, feedback, fold), 3 WAVETABLE (table, position, formant,
+// saturation), 4 FM (2-op: ratio, index, feedback), 5 STRING (Karplus-Strong: decay, tone,
+// exciter), 6 NOISE (S&H pitched noise: correlation, tone), 7 SUPER (7 detuned saws).
+// `inc` is the per-step phase increment at the oversampled rate.
+float SingleSynthLayer::renderSlot(int s, SynthPolyVoice& v, double inc, float pm, bool syncReset, float noiseNow) {
+    const auto& c = runCfg;
+    const int model = s == 0 ? c.oscBModel : c.oscCModel;
+    const bool vmOn = v.vmActive;   // v39: per-voice P1-P3
+    const float p1 = std::clamp(vmOn ? v.vm.slotP[size_t(s)][0] : (s == 0 ? c.oscBP1 : c.oscCP1), 0.f, 1.f);
+    const float p2 = std::clamp(vmOn ? v.vm.slotP[size_t(s)][1] : (s == 0 ? c.oscBP2 : c.oscCP2), 0.f, 1.f);
+    const float p3 = std::clamp(vmOn ? v.vm.slotP[size_t(s)][2] : (s == 0 ? c.oscBP3 : c.oscCP3), 0.f, 1.f);
+    const bool sync = (s == 0 ? c.oscBSync : c.oscCSync) != 0;
+    auto& o = v.slot[size_t(s)];
+    inc = std::clamp(inc * slotRatio_[size_t(s)], 1e-7, .45);
+    auto wrap = [](double p) { return p - std::floor(p); };
+    auto adv = [](double& ph, double d) { ph += d; if (ph >= 1.0) ph -= std::floor(ph); };
+    auto blSaw = [this](double ph, double dt) { return naiveSaw(ph) - polyBLEP(ph, dt); };
+    auto blPulse = [this](double ph, double dt, float w) {
+        const double shifted = std::fmod(ph + 1.0 - w, 1.0);
+        return (ph < w ? 1.f : -1.f) + polyBLEP(ph, dt) - polyBLEP(shifted, dt) - (2.f * w - 1.f);
+    };
+    if (sync && syncReset && model != 5 && model != 6) { o.phase = 0.0; o.phase2 = 0.0; }
+    float out = 0.f;
+    switch (model) {
+        case 1: {   // CLASSIC
+            const double ph = wrap(o.phase + pm);
+            const float width = std::clamp(p2, .05f, .95f);
+            const float saw = blSaw(ph, inc);
+            if (p1 < .5f) {
+                const float t = p1 * 2.f;
+                out = (1.f - t) * blPulse(ph, inc, width) * .85f + t * saw;
+            } else {
+                const float t = (p1 - .5f) * 2.f;
+                const double ph2 = wrap(ph + width);
+                out = (1.f - t) * saw + t * .5f * (saw + blSaw(ph2, inc)) * 1.3f;
+            }
+            if (p3 > .001f) out += p3 * blPulse(o.sub, inc * .5, .5f) * .8f;
+            adv(o.phase, inc);
+            adv(o.sub, inc * .5);
+            break;
+        }
+        case 2: {   // SINE
+            const float fb = p2 * .22f * (o.fb1 + o.fb2);
+            const double ph = wrap(o.phase + pm + fb);
+            const float x = fastSin(2.f * PI_F * float(ph));
+            switch (std::min(7, int(p1 * 8.f))) {
+                case 1: out = std::max(0.f, x) * 2.f - .637f; break;                           // half
+                case 2: out = 2.f * std::abs(x) - 1.273f; break;                                // full rect
+                case 3: out = ph < .5 ? fastSin(4.f * PI_F * float(ph)) : 0.f; break;           // pulse sine
+                case 4: out = fastTanh(3.f * x) / .995f; break;                                 // square-ish
+                case 5: out = std::asin(std::clamp(x, -1.f, 1.f)) * .63662f; break;             // triangle
+                case 6: out = .7f * x + .45f * fastSin(4.f * PI_F * float(ph)); break;          // + octave
+                case 7: out = x * x * x * 1.3f; break;                                          // bell
+                default: out = x; break;
+            }
+            o.fb2 = o.fb1; o.fb1 = x;
+            if (p3 > .001f) out = std::sin(std::clamp(out * (1.f + p3 * 5.f), -8.f, 8.f) * PI_F * .5f);
+            adv(o.phase, inc);
+            break;
+        }
+        case 3: {   // WAVETABLE
+            if (!wtBank_ || wtBank_->empty()) break;
+            const int n = int(wtBank_->size());
+            const int idx = std::clamp(s == 0 ? c.oscBTable : c.oscCTable, 0, n - 1);
+            const double ph = wrap(o.phase + pm);
+            const float k = 1.f + 6.f * std::max(0.f, p2 - .5f);   // FORMANT (right of centre): squeeze the cycle
+            const double fph = ph * k;
+            float val = 0.f;
+            if (fph < 1.0) {
+                if ((*wtBank_)[size_t(idx)].frameCount() > 1) val = readWavetable(idx, fph, inc * k, p1);
+                else {
+                    const int next = (idx + 1) % n;
+                    val = readWavetable(idx, fph, inc * k) * (1.f - p1) + readWavetable(next, fph, inc * k) * p1;
+                }
+                if (k > 1.01f) val *= fastSin(PI_F * float(fph));  // window: zero at both ends, no edge at the cut
+            }
+            if (p3 > .001f) { const float g = 1.f + 4.f * p3; val = fastTanh(val * g) / fastTanh(g); }
+            out = val;
+            adv(o.phase, inc);
+            break;
+        }
+        case 4: {   // FM 2-op
+            const double ratio = .25 + 11.75 * double(p1);
+            const float budget = std::max(0.f, (.45f / std::max(float(inc), 1e-5f) - 1.f) / float(ratio) - 1.5f);
+            const float index = std::min(p2 * 8.f, budget);
+            const float mod = fastSin(2.f * PI_F * float(o.phase2) + p3 * 1.6f * o.fb1);
+            o.fb1 = mod;
+            out = fastSin(2.f * PI_F * float(wrap(o.phase + pm)) + index * mod) * .85f;
+            adv(o.phase, inc);
+            adv(o.phase2, std::min(.45, inc * ratio));
+            break;
+        }
+        case 5: {   // STRING (Karplus-Strong)
+            if (o.str.empty()) break;
+            const int size = int(o.str.size());
+            const float a = .08f + .9f * p2;                     // TONE: loop low-pass
+            const float lpDelay = (1.f - a) / a;
+            const float d = std::clamp(float(1.0 / inc) - lpDelay, 2.f, float(size - 4));
+            float rp = float(o.strW) - d;
+            if (rp < 0.f) rp += float(size);
+            const int i0 = int(rp) % size, i1 = (i0 + 1) % size;
+            const float fr = rp - std::floor(rp);
+            const float y = o.str[size_t(i0)] + (o.str[size_t(i1)] - o.str[size_t(i0)]) * fr;
+            o.strLp += a * (y - o.strLp);
+            const float decay = .96f + .0398f * std::sqrt(p1);   // DECAY per period
+            float w = o.strLp * decay;
+            if (p3 > .001f) w += noiseNow * p3 * .012f;          // EXCITER: bowed / breathy
+            o.str[size_t(o.strW)] = w;
+            o.strW = (o.strW + 1) % size;
+            out = o.strLp * 3.f;
+            break;
+        }
+        case 6: {   // NOISE (S&H, pitched)
+            o.shPhase += inc * 2.0;
+            if (o.shPhase >= 1.0) {
+                o.shPhase -= std::floor(o.shPhase);
+                const float corr = p1 * 2.f - 1.f;
+                o.held = std::clamp(corr * o.held + (1.f - std::abs(corr)) * lcgFloat(v.noiseSeed), -1.f, 1.f);
+            }
+            o.lp += (.03f + .97f * p2 * p2) * (o.held - o.lp);
+            out = o.lp * 1.2f;
+            break;
+        }
+        case 7: {   // SUPER: seven detuned band-limited saws
+            const auto& r = vmOn ? v.vm.superR[size_t(s)] : superRatio_[size_t(s)];
+            float side = 0.f;
+            for (size_t k = 0; k < 7; ++k) {
+                const double d = std::min(.45, inc * r[k]);
+                const float sv = blSaw(o.sup[k], d);
+                if (k == 3) out = sv; else side += sv;
+                adv(o.sup[k], d);
+            }
+            out = (out + p2 * side) / (1.f + p2 * 2.2f) * 1.3f;
+            break;
+        }
+        default: break;
+    }
+    o.last = out;
+    return out;
+}
+
 void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFrames, float sr,
                                    float macroCutoff, const std::vector<Wavetable>& wtBank,
                                    SynthLFO* lfos, const SynthEnvelope* /*envs*/) {
@@ -404,12 +746,17 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     if ((!cfg.enabled && !renderWhileDisabled) || cfg.volume <= 0.001f) return;
     if (cfg.synthesisType == 6) {
         // ---- MT-32 (libmt32emu): Part 1 of this layer's own emulated MT-32.
-        auto* m = mt32.get();
+        auto* m = mt32;
         if (!m || dx7Buffer.size() < numFrames) {   // no ROMs: silent, notes released
             for (auto& v : voices) v.active = false;
             return;
         }
-        m->setProgram(cfg.mt32Program);
+        if (cfg.mt32Custom) {
+            if (mt32AppliedRevision != cfg.mt32Revision) { m->setTimbre(cfg.mt32Program, cfg.mt32Timbre); mt32AppliedRevision = cfg.mt32Revision; }
+        } else {
+            m->setProgram(cfg.mt32Program);
+            mt32AppliedRevision = ~0u;
+        }
         m->setBend(performancePitchBendSemis + cfg.detuneCents * .01f);
         m->setModWheel(std::clamp(performanceModWheel, 0.f, 1.f));
         std::fill(dx7Buffer.begin(), dx7Buffer.begin() + numFrames, 0.f);
@@ -448,14 +795,14 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     wtBank_ = &wtBank;
     const float killStep = 1.0f / (0.012f * sr);
     const float smooth = std::exp(-16.0f / (0.008f * sr));
-    const float atkCoef = attackCoef(cfg.attackSec, sr);
-    const float decCoef = std::exp(-5.0f / (std::max(0.005f, cfg.decaySec) * sr));
-    const float relCoef = std::exp(-6.0f / (std::max(0.005f, cfg.releaseSec) * sr));
-    const float sus = std::clamp(cfg.sustainLevel, 0.0f, 1.0f);
-    const float fAtk = attackCoef(cfg.filtAttackSec, sr);
-    const float fDec = std::exp(-5.0f / (std::max(0.005f, cfg.filtDecaySec) * sr));
-    const float fRel = std::exp(-6.0f / (std::max(0.005f, cfg.filtReleaseSec) * sr));
-    const float fSus = std::clamp(cfg.filtSustainLvl, 0.0f, 1.0f);
+    const float atkCoefK = attackCoef(cfg.attackSec, sr);
+    const float decCoefK = std::exp(-5.0f / (std::max(0.005f, cfg.decaySec) * sr));
+    const float relCoefK = std::exp(-6.0f / (std::max(0.005f, cfg.releaseSec) * sr));
+    const float susK = std::clamp(cfg.sustainLevel, 0.0f, 1.0f);
+    const float fAtkK = attackCoef(cfg.filtAttackSec, sr);
+    const float fDecK = std::exp(-5.0f / (std::max(0.005f, cfg.filtDecaySec) * sr));
+    const float fRelK = std::exp(-6.0f / (std::max(0.005f, cfg.filtReleaseSec) * sr));
+    const float fSusK = std::clamp(cfg.filtSustainLvl, 0.0f, 1.0f);
     const float wheel = std::clamp(performanceModWheel,0.f,1.f);
     // CC1 routing is isolated for each layer. Global cutoff/gain remains an
     // additive performance macro, while the per-layer destinations are optional.
@@ -464,17 +811,19 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     const float cutoffShift = std::clamp((wheelCustom?cfg.wheelCutoffOctaves:0.f)+performanceWheelGlobalCutoff,-8.f,8.f);
     const float mainCutoff = std::clamp(cfg.cutoffHz * macroCutoff *
         std::exp2(wheel*cutoffShift), 40.0f, 20000.0f);
-    const float resonanceK = 1.0f / std::clamp(cfg.resonanceQ, 0.5f, 12.0f);
-    // 4-pole filters: resonance 0..~4.2 (self-oscillation above 4 for the ladder).
+    // v38 filter block: FILTER 1 (types 0-14) and the optional FILTER 2.
     const int filterType = std::clamp(cfg.filterType, 0, SYNTH_FILTER_TYPE_COUNT - 1);
-    const bool fourPole = filterType >= 4;
-    const bool ladderType = filterType == 4;
-    const float resAmount = std::clamp((cfg.resonanceQ - 0.5f) / 9.5f, 0.f, 1.05f);
-    const float ladderK = ladderType ? 4.f * resAmount : 3.8f * std::min(1.f, resAmount);
-    const float ladderDrive = ladderType ? 1.6f : 0.8f;
-    const float ladderComp = 1.f + ladderK * (ladderType ? .5f : .65f);
+    const bool f2On = cfg.filter2On != 0;
+    const int filter2Type = std::clamp(cfg.filter2Type, 0, SYNTH_FILTER_TYPE_COUNT - 1);
+    const bool parallel = f2On && cfg.filterRouting == 1;
+    const float mainCutoff2 = std::clamp(cfg.cutoff2Hz * macroCutoff * std::exp2(wheel * cutoffShift), 40.f, 20000.f);
+    const int shaperType = std::clamp(cfg.shaperType, 0, SYNTH_SHAPER_COUNT - 1);
+    const float shaperDriveK = std::clamp(cfg.shaperDrive, 0.f, 1.f);
+    const float shGainK = v38::shaperGain(shaperDriveK);
+    const float shNormK = v38::shaperNorm(shaperType, shGainK, shaperDriveK);
+    const float dcCoef = 1.f - std::exp(-2.f * PI_F * 12.f / sr);
     const float hpCut = std::clamp(cfg.highpassHz, 20.0f, sr * 0.40f);
-    const float hpAlpha = std::exp(-2.0f * PI_F * hpCut / sr);
+    const float hpAlphaK = std::exp(-2.0f * PI_F * hpCut / sr);
     const float osc2Ratio = std::pow(2.0f, (cfg.osc2Semitones + cfg.osc2Detune / 100.0f) / 12.0f);
     const float layerGain = cfg.volume * 0.20f * std::pow(10.f,
         wheel*std::clamp((wheelCustom?cfg.wheelAmpDb:0.f)+performanceWheelGlobalAmpDb,-36.f,18.f)/20.f);
@@ -484,44 +833,47 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     const float pulseLevel = std::clamp(cfg.pulseLevel, 0.0f, 1.0f);
     const float subLevel = std::clamp(cfg.subLevel, 0.0f, 1.0f);
     const float noiseLevel = std::clamp(cfg.noiseLevel, 0.0f, 1.0f);
-    const float osc2Level = std::clamp(cfg.osc2Level, 0.0f, 1.0f);
-    // LA32 resonance (0-30 on the MT-32) from the filter RESO knob.
-    const int la32Res = std::clamp(int(std::lround((std::clamp(cfg.resonanceQ, 0.5f, 12.f) - 0.5f) / 11.5f * 30.f)), 0, 30);
-    const float la32ResBase = la32Res > 0 ? std::exp2(1.f - float(32 - la32Res) / 4.f) : 0.f;
-    const float la32ResDecay = kLa32ResDecay[la32Res >> 2];
-    const float analogNorm = 1.0f / std::max(1.0f, sawLevel + pulseLevel + subLevel + noiseLevel + osc2Level);
-    const float driveAmount = std::clamp(cfg.drive, 0.0f, 1.0f);
+    const float osc2LevelK = std::clamp(cfg.osc2Level, 0.0f, 1.0f);
+    const float analogNorm = 1.0f / std::max(1.0f, sawLevel + pulseLevel + subLevel + noiseLevel + osc2LevelK);
+    const float driveAmountK = std::clamp(cfg.drive, 0.0f, 1.0f);
     // v32.4: drive normalisation once per block (was two std::tanh per sample).
-    const float driveGain = 1.0f + driveAmount * 3.0f, driveNorm = 1.0f / fastTanh(driveGain);
+    const float driveGainK = 1.0f + driveAmountK * 3.0f, driveNormK = 1.0f / fastTanh(driveGainK);
     const float analog = std::clamp(cfg.analog, 0.f, 1.f);
-    const int synthesisType = std::clamp(cfg.synthesisType, 0, SYNTH_SYNTHESIS_TYPE_COUNT - 1);
+    // Removed engines (FM 2-OP, FM4, LA HYBRID, LA32) are migrated on load; a stray id plays as SUSTRACTIVA.
+    const int synthesisType = synthTypeAvailable(cfg.synthesisType) ? cfg.synthesisType : 0;
     // Hypersaw: six side saws spread symmetrically (5..50 cents) around the centre saw.
     std::array<double,6> hyperRatio{};
     {
         static constexpr float offsets[6] = {-1.f, -.62f, -.27f, .27f, .62f, 1.f};
-        const float spread = 5.f + 45.f * osc2Level;
+        const float spread = 5.f + 45.f * osc2LevelK;
         for (int k = 0; k < 6; ++k) hyperRatio[size_t(k)] = std::exp2(double(offsets[k] * spread) / 1200.0);
     }
-    // FM4 operator contours and routing.
-    const Fm4Algorithm& algorithm = FM4_ALGORITHMS[std::clamp(cfg.fm4Algorithm, 0, 7)];
-    std::array<float,4> opAtk{}, opDec{}, opSus{}, opLvl{}, opRat{};
-    int carrierCount = 0;
-    float maxCarrierRatio = 0.f;
-    for (int i = 0; i < 4; ++i) {
-        const size_t k = size_t(i);
-        opAtk[k] = attackCoef(cfg.opAttack[k], sr);
-        opDec[k] = std::exp(-5.0f / (std::max(0.005f, cfg.opDecay[k]) * sr));
-        opSus[k] = std::clamp(cfg.opSustain[k], 0.f, 1.f);
-        opLvl[k] = std::clamp(cfg.opLevel[k], 0.f, 1.f);
-        opRat[k] = std::clamp(cfg.opRatio[k], .5f, 16.f);
-        if (algorithm.carriers & (1u << i)) { ++carrierCount; maxCarrierRatio = std::max(maxCarrierRatio, opRat[k]); }
+    // v38 OSC B / OSC C: pitch ratios, SUPER detune, mixer levels.
+    const int modelB = std::clamp(cfg.oscBModel, 0, SYNTH_OSC_MODEL_COUNT - 1);
+    const int modelC = std::clamp(cfg.oscCModel, 0, SYNTH_OSC_MODEL_COUNT - 1);
+    slotRatio_[0] = std::exp2((cfg.oscBOct * 12.0 + cfg.oscBSemi + cfg.oscBFine / 100.0) / 12.0);
+    slotRatio_[1] = std::exp2((cfg.oscCOct * 12.0 + cfg.oscCSemi + cfg.oscCFine / 100.0) / 12.0);
+    for (int sIdx = 0; sIdx < 2; ++sIdx) {
+        static constexpr double offsets[7] = {-1.0, -.62, -.27, 0.0, .27, .62, 1.0};
+        const double spread = 60.0 * double(std::clamp(sIdx == 0 ? cfg.oscBP1 : cfg.oscCP1, 0.f, 1.f));
+        for (int k = 0; k < 7; ++k) superRatio_[size_t(sIdx)][size_t(k)] = std::exp2(offsets[k] * spread / 1200.0);
     }
-    const float carrierNorm = .8f / std::sqrt(float(std::max(1, carrierCount)));
-    const float fm4Feedback = std::clamp(cfg.fm4Feedback, 0.f, 1.f) * 2.5f;
-    const float fm4VelMod = std::clamp(cfg.fm4VelMod, 0.f, 1.f);
+    const float levelAK = std::clamp(cfg.oscALevel, 0.f, 1.f);
+    const float levelBK = modelB ? std::clamp(cfg.oscBLevel, 0.f, 1.f) : 0.f;
+    const float levelCK = modelC ? std::clamp(cfg.oscCLevel, 0.f, 1.f) : 0.f;
+    const float ringABK = modelB ? std::clamp(cfg.ringAB, 0.f, 1.f) : 0.f;
+    const float fmCBK = (modelB && modelC) ? std::clamp(cfg.fmCB, 0.f, 1.f) * .6f : 0.f;
+    const bool slotsOn = modelB != 0 || modelC != 0;
+    const float mixNormK = 1.f / std::sqrt(std::max(1.f, levelAK * levelAK + levelBK * levelBK + levelCK * levelCK + ringABK * ringABK));
+    uniLayoutValid_.fill(false);   // v39: unison layouts follow this block's knob values
+    // v38 digital envelopes (per-sample increments).
+    const bool ampDigital = cfg.ampEnvMode == 1, filtDigital = cfg.filtEnvMode == 1;
+    const float dAtkK = 1.f / (std::max(.0005f, cfg.attackSec) * sr), dDecK = 1.f / (std::max(.005f, cfg.decaySec) * sr);
+    const float dRelK = 1.f / (std::max(.005f, cfg.releaseSec) * sr);
+    const float dfAtkK = 1.f / (std::max(.0005f, cfg.filtAttackSec) * sr), dfDecK = 1.f / (std::max(.005f, cfg.filtDecaySec) * sr);
+    const float dfRelK = 1.f / (std::max(.005f, cfg.filtReleaseSec) * sr);
+    // Attack transient.
     // LA hybrid and attack transient.
-    const float laMix = std::clamp(cfg.laMix, 0.f, 1.f);
-    const float laRing = std::clamp(cfg.laRing, 0.f, 1.f);
     const int transientType = std::clamp(cfg.transientType, 0, SYNTH_TRANSIENT_COUNT - 1);
     const float transientLevel = std::clamp(cfg.transientLevel, 0.f, 1.f);
     const float transientTone = std::clamp(cfg.transientTone, 0.f, 1.f);
@@ -540,7 +892,8 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     if (lfoRetrigger_) {
         lfoRetrigger_ = false;
         lfoElapsed_ = 0.0;
-        if (lfo && lfo->keySync) lfoPhase = 0.0;
+        if (lfo && lfo->keySync)
+            lfoPhase = lfo->randomStart ? double(lcgFloat(lfoSeed_) * .5f + .5f) : double(std::clamp(lfo->startPhase, 0.f, 1.f));
     }
     const double lfoStep=lfoOn ? std::clamp(double(lfo->rateHz),.05,30.0)/sr : 0.0;
     const float lfoDepth=lfoOn?std::clamp(lfo->depth,0.f,1.f):0.f;
@@ -548,6 +901,11 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     const double lfoDelay = lfoOn ? std::clamp(double(lfo->delaySec), 0.0, 10.0) * sr : 0.0;
     const double lfoFade = lfoOn ? std::clamp(double(lfo->fadeSec), 0.0, 10.0) * sr : 0.0;
     float lastLfoValue=0.f;
+    // v38 (Surge-style) DEFORM: phase warp for the continuous shapes, pulse width for SQUARE.
+    const float lfoDeform = lfoOn ? std::clamp(lfo->deform, -1.f, 1.f) : 0.f;
+    const float lfoWarp = std::exp2(-lfoDeform * 1.5f);
+    const bool lfoUnipolar = lfoOn && lfo->unipolar;
+    const double lfoRateNow = lfoOn ? std::clamp(double(lfo->rateHz), .05, 30.0) : 1.0;
 
     const float maxCutoff = std::min(20000.0f, sr * 0.44f);
     const float bendRatio = std::pow(2.f, performancePitchBendSemis / 12.f);
@@ -555,17 +913,139 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
     const float effGlide = seqGlideSeconds > 0.f ? seqGlideSeconds : (glideEnabled ? glideSeconds : 0.f);
     const float glideAlpha = effGlide < 0.001f ? 1.0f : 1.0f-std::exp(-1.0f/(std::max(.001f,effGlide)*sr));
     const float slideDecay = std::exp(-1.0f/(.15f*sr));
+    // v39 WAVETABLE read-out: spectral morph (per-voice cycle) and phase distortion.
+    const int wtSpecType = synthesisType == 2 ? std::clamp(cfg.wtSpecType, 0, SYNTH_WT_SPECTRAL_COUNT - 1) : 0;
+    const int wtDistType = synthesisType == 2 ? std::clamp(cfg.wtDistType, 0, SYNTH_WT_DISTORT_COUNT - 1) : 0;
+    const bool wtEngine = synthesisType == 2 && !wtBank.empty();
+    const bool wtFxOn = (wtSpecType > 0 || wtDistType > 0) && wtEngine;
+    const float wtXfStep = 1.f / (.005f * sr);   // 5 ms crossfade between rebuilt cycles
+    const float wtOrigin = std::clamp(cfg.wtDistPhase, 0.f, 1.f);
+    // v39 per-voice modulation: does this layer route a per-voice source to a voice field
+    // target, and does any connection read the per-voice LFO?
+    bool vfOn = false, vlfoUsed = false;
+    if (modSnap) for (int k = 0; k < modSnap->count; ++k) {
+        const auto& c = modSnap->list[size_t(k)];
+        if (c.layer != index || c.voice == MVT_NONE) continue;
+        if (c.voice == MVT_FIELD) vfOn = true;
+        if (c.source == MOD_VOICE_LFO) vlfoUsed = true;
+    }
+    // The layer LFO, one instance per voice: restarted by the note, advanced 16 samples per call.
+    auto voiceLfo = [&](SynthPolyVoice& v) {
+        if (!lfoOn) { v.vlfoValue = 0.f; return; }
+        if (v.vlfoElapsed < 0.0) {
+            v.vlfoPhase = lfo->randomStart ? double(lcgFloat(v.vlfoSeed) * .5f + .5f) : double(std::clamp(lfo->startPhase, 0.f, 1.f));
+            v.vlfoElapsed = 0.0;
+            v.vlfoHeld = lcgFloat(v.vlfoSeed); v.vlfoPrev = v.vlfoHeld; v.vlfoNext = lcgFloat(v.vlfoSeed);
+        }
+        const float p0 = float(v.vlfoPhase);
+        const float p = (lfoDeform != 0.f && (lfoWave <= 2 || lfoWave == 6)) ? std::pow(p0, lfoWarp) : p0;
+        float val;
+        switch (lfoWave) {
+            case 1: val = 1.f - 4.f * std::abs(p - .5f); break;
+            case 2: val = 2.f * p - 1.f; break;
+            case 3: val = p0 < .5f + .45f * lfoDeform ? 1.f : -1.f; break;
+            case 6: val = 1.f - 2.f * p; break;
+            case 7: {
+                const double t = v.vlfoElapsed * lfoRateNow / sr;
+                const float atk = .05f + .45f * (lfoDeform + 1.f) * .5f * 2.f * .5f;
+                val = t >= 1.0 ? 0.f : t < atk ? float(t) / atk : 1.f - (float(t) - atk) / (1.f - atk);
+                break;
+            }
+            case 4: val = v.vlfoHeld; break;
+            case 5: val = v.vlfoPrev + (v.vlfoNext - v.vlfoPrev) * (.5f - .5f * fastCos(PI_F * p)); break;
+            default: val = fastSin(2.f * PI_F * p); break;
+        }
+        float gain = 1.f;
+        if (lfoDelay > 0.0 || lfoFade > 0.0) {
+            if (v.vlfoElapsed < lfoDelay) gain = 0.f;
+            else if (lfoFade > 0.0) gain = float(std::min(1.0, (v.vlfoElapsed - lfoDelay) / lfoFade));
+        }
+        if (lfoUnipolar && lfoWave != 7) val = .5f * (val + 1.f);
+        v.vlfoValue = val * lfoDepth * gain;
+        v.vlfoPhase += lfoStep * 16.0;
+        if (v.vlfoPhase >= 1.0) {
+            v.vlfoPhase -= std::floor(v.vlfoPhase);
+            v.vlfoHeld = lcgFloat(v.vlfoSeed);
+            v.vlfoPrev = v.vlfoNext; v.vlfoNext = lcgFloat(v.vlfoSeed);
+        }
+        v.vlfoElapsed += 16.0;
+    };
+    // Per-voice values of the voice field targets: the layer value (knob + global
+    // modulation) plus this voice's offsets, in the knob's normalized space.
+    auto fillVoiceMod = [&](SynthPolyVoice& v, const std::array<float, VF_COUNT>& off) {
+        auto fv = [&](int f, float base) {
+            const float o = off[size_t(f)];
+            if (o == 0.f) return base;
+            const auto& d = modVoiceFieldDef(f);
+            return modDenormalize(d, modNormalize(d, base) + o);
+        };
+        auto& m = v.vm;
+        m.res = fv(VF_RES, cfg.resonanceQ);
+        m.filtEnv = fv(VF_FILT_ENV, cfg.filterEnvAmt);
+        m.cut2Mul = off[VF_CUT2] == 0.f ? 1.f : fv(VF_CUT2, cfg.cutoff2Hz) / std::max(1.f, cfg.cutoff2Hz);
+        m.res2 = fv(VF_RES2, cfg.resonance2Q);
+        m.filt2Env = fv(VF_FILT2_ENV, cfg.filter2EnvAmt);
+        m.driveAmount = std::clamp(fv(VF_DRIVE, cfg.drive), 0.f, 1.f);
+        m.driveGain = 1.0f + m.driveAmount * 3.0f;
+        m.driveNorm = 1.0f / fastTanh(m.driveGain);
+        m.shaperDrive = std::clamp(fv(VF_SHAPER, cfg.shaperDrive), 0.f, 1.f);
+        m.shGain = v38::shaperGain(m.shaperDrive);
+        m.shNorm = v38::shaperNorm(shaperType, m.shGain, m.shaperDrive);
+        m.hpAlpha = off[VF_HPF] == 0.f ? hpAlphaK
+                  : std::exp(-2.0f * PI_F * std::clamp(fv(VF_HPF, cfg.highpassHz), 20.0f, sr * 0.40f) / sr);
+        m.morphAdd = off[VF_MORPH] == 0.f ? 0.f : fv(VF_MORPH, cfg.wavetableMorph) - cfg.wavetableMorph;
+        m.pwAdd = off[VF_PW] == 0.f ? 0.f : fv(VF_PW, cfg.pulseWidth) - cfg.pulseWidth;
+        m.specAdd = off[VF_SPEC] == 0.f ? 0.f : fv(VF_SPEC, cfg.wtSpecAmt) - cfg.wtSpecAmt;
+        m.distAdd = off[VF_DIST] == 0.f ? 0.f : fv(VF_DIST, cfg.wtDistAmt) - cfg.wtDistAmt;
+        m.osc2 = std::clamp(fv(VF_OSC2, cfg.osc2Level), 0.f, 1.f);
+        m.levelA = std::clamp(fv(VF_LVL_A, cfg.oscALevel), 0.f, 1.f);
+        m.levelB = modelB ? std::clamp(fv(VF_LVL_B, cfg.oscBLevel), 0.f, 1.f) : 0.f;
+        m.levelC = modelC ? std::clamp(fv(VF_LVL_C, cfg.oscCLevel), 0.f, 1.f) : 0.f;
+        m.ringAB = modelB ? std::clamp(fv(VF_RING, cfg.ringAB), 0.f, 1.f) : 0.f;
+        m.fmCB = (modelB && modelC) ? std::clamp(fv(VF_FMCB, cfg.fmCB), 0.f, 1.f) * .6f : 0.f;
+        m.mixNorm = 1.f / std::sqrt(std::max(1.f, m.levelA * m.levelA + m.levelB * m.levelB + m.levelC * m.levelC + m.ringAB * m.ringAB));
+        const float slotBase[2][3] = {{cfg.oscBP1, cfg.oscBP2, cfg.oscBP3}, {cfg.oscCP1, cfg.oscCP2, cfg.oscCP3}};
+        for (int sIdx = 0; sIdx < 2; ++sIdx) {
+            for (int i = 0; i < 3; ++i)
+                m.slotP[size_t(sIdx)][size_t(i)] = fv(VF_BP1 + sIdx * 3 + i, slotBase[sIdx][i]);
+            if (off[size_t(VF_BP1 + sIdx * 3)] == 0.f) { m.superR[size_t(sIdx)] = superRatio_[size_t(sIdx)]; continue; }
+            static constexpr double offsets[7] = {-1.0, -.62, -.27, 0.0, .27, .62, 1.0};
+            const double spread = 60.0 * double(std::clamp(m.slotP[size_t(sIdx)][0], 0.f, 1.f));
+            for (int k = 0; k < 7; ++k) m.superR[size_t(sIdx)][size_t(k)] = std::exp2(offsets[k] * spread / 1200.0);
+        }
+        const float atk = fv(VF_ATK, cfg.attackSec), dec = fv(VF_DEC, cfg.decaySec), rel = fv(VF_REL, cfg.releaseSec);
+        m.atkCoef = attackCoef(atk, sr);
+        m.decCoef = std::exp(-5.0f / (std::max(0.005f, dec) * sr));
+        m.relCoef = std::exp(-6.0f / (std::max(0.005f, rel) * sr));
+        m.sus = std::clamp(fv(VF_SUS, cfg.sustainLevel), 0.0f, 1.0f);
+        m.dAtk = 1.f / (std::max(.0005f, atk) * sr); m.dDec = 1.f / (std::max(.005f, dec) * sr); m.dRel = 1.f / (std::max(.005f, rel) * sr);
+        const float fatk = fv(VF_FATK, cfg.filtAttackSec), fdec = fv(VF_FDEC, cfg.filtDecaySec), frel = fv(VF_FREL, cfg.filtReleaseSec);
+        m.fAtk = attackCoef(fatk, sr);
+        m.fDec = std::exp(-5.0f / (std::max(0.005f, fdec) * sr));
+        m.fRel = std::exp(-6.0f / (std::max(0.005f, frel) * sr));
+        m.fSus = std::clamp(fv(VF_FSUS, cfg.filtSustainLvl), 0.0f, 1.0f);
+        m.dfAtk = 1.f / (std::max(.0005f, fatk) * sr); m.dfDec = 1.f / (std::max(.005f, fdec) * sr); m.dfRel = 1.f / (std::max(.005f, frel) * sr);
+        return off[VF_DET] == 0.f ? 0.f : (fv(VF_DET, cfg.detuneCents) - cfg.detuneCents) / 100.f;   // FINE, in semitones
+    };
     for (unsigned int n = 0; n < numFrames; ++n) {
         float lfoValue=0.f;
         if(lfoOn){
             lfoPhase+=lfoStep;
             bool wrapped=false;
             if(lfoPhase>=1.0){lfoPhase -= std::floor(lfoPhase);wrapped=true;}
-            const float p=static_cast<float>(lfoPhase);
+            const float p0=static_cast<float>(lfoPhase);
+            const float p=(lfoDeform!=0.f && (lfoWave<=2 || lfoWave==6)) ? std::pow(p0,lfoWarp) : p0;
             switch(lfoWave){
                 case 1: lfoValue=1.f-4.f*std::abs(p-.5f); break;
                 case 2: lfoValue=2.f*p-1.f; break;
-                case 3: lfoValue=p<.5f?1.f:-1.f; break;
+                case 3: lfoValue=p0<.5f+.45f*lfoDeform?1.f:-1.f; break;
+                case 6: lfoValue=1.f-2.f*p; break;                           // ramp down
+                case 7: {                                                      // one-shot envelope (0..1)
+                    const double t=lfoElapsed_*lfoRateNow/sr;
+                    const float atk=.05f+.45f*(lfoDeform+1.f)*.5f*2.f*.5f;
+                    lfoValue=t>=1.0?0.f:t<atk?float(t)/atk:1.f-(float(t)-atk)/(1.f-atk);
+                    break;
+                }
                 case 4: // sample & hold: a new random value every cycle
                     if(wrapped)lfoHeld_=lcgFloat(lfoSeed_);
                     lfoValue=lfoHeld_; break;
@@ -579,6 +1059,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                 if(lfoElapsed_<lfoDelay)lfoGain=0.f;
                 else if(lfoFade>0.0)lfoGain=float(std::min(1.0,(lfoElapsed_-lfoDelay)/lfoFade));
             }
+            if(lfoUnipolar && lfoWave!=7)lfoValue=.5f*(lfoValue+1.f);
             lfoValue*=lfoDepth*lfoGain;
         }
         lfoElapsed_+=1.0;
@@ -596,9 +1077,11 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
         const bool controlTick=(n&15u)==0u;
         if(controlTick){
             for(auto& v:voices)if(v.active){
+                if(vlfoUsed)voiceLfo(v);
                 if(modSnap && modSnap->count>0){
                     // Voice targets: cutoff (octaves), level, pan, pitch (semitones).
                     float cutOct=0.f, level=0.f, panAdd=0.f, semis=0.f;
+                    std::array<float, VF_COUNT> fieldOff{};
                     for(int k=0;k<modSnap->count;++k){
                         const auto& c=modSnap->list[size_t(k)];
                         if(c.layer!=index || c.voice==MVT_NONE)continue;
@@ -608,6 +1091,8 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                             case MOD_KEY: s=std::clamp((v.playedKey-60)/60.f,-1.f,1.f); break;
                             case MOD_AMP_ENV: s=std::min(v.env,1.f); break;
                             case MOD_FILTER_ENV: s=v.filtEnv; break;
+                            case MOD_VOICE_LFO: s=v.vlfoValue; break;
+                            case MOD_VOICE_RANDOM: s=v.noteRandom; break;
                             default: s=modGlobal[size_t(c.source)]; break;
                         }
                         const float m=c.amount*modShape(s,modSourceIsBipolar(c.source),c.bipolar,c.curve);
@@ -615,13 +1100,19 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                         else if(c.voice==MVT_LEVEL)level+=m;
                         else if(c.voice==MVT_PAN)panAdd+=m*2.f;
                         else if(c.voice==MVT_PITCH)semis+=m*24.f;
+                        else if(c.voice==MVT_FIELD){
+                            const int f=modTargets()[size_t(c.target)].vfield;
+                            if(f>=0)fieldOff[size_t(f)]+=m;
+                        }
                     }
+                    v.vmActive=vfOn;
+                    if(vfOn)semis+=fillVoiceMod(v,fieldOff);
                     v.modCutMul=std::exp2(std::clamp(cutOct,-10.f,10.f));
                     v.modPanAdd=panAdd;
                     v.modPitchMul=std::exp2(std::clamp(semis,-48.f,48.f)/12.f);
                     const float base=cfg.volume/1.5f, mod=std::clamp(base+level,0.f,1.f);
                     v.modAmpMul=cfg.volume>1e-3f?std::min(8.f,mod*1.5f/cfg.volume):0.f;
-                }else{ v.modCutMul=1.f; v.modAmpMul=1.f; v.modPanAdd=0.f; v.modPitchMul=1.f; }
+                }else{ v.modCutMul=1.f; v.modAmpMul=1.f; v.modPanAdd=0.f; v.modPitchMul=1.f; v.vmActive=false; }
                 const float pan=std::clamp(cfg.pan+v.panOffset+panLfo+v.modPanAdd,-1.f,1.f);
                 const float angle=(pan+1.f)*(PI_F*.25f);
                 v.panGainL=fastCos(angle);v.panGainR=fastSin(angle);
@@ -629,13 +1120,65 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
         }
         pwmPhase_ += std::clamp(cfg.pwmRateHz, 0.05f, 12.0f) / sr;
         if (pwmPhase_ >= 1.0) pwmPhase_ -= 1.0;
-        const float pw = std::clamp(basePW + pwmDepth *
+        const float pwBase = std::clamp(basePW + pwmDepth *
             fastSin(2.0f * PI_F * static_cast<float>(pwmPhase_)), 0.05f, 0.95f);
         float sumL = 0.0f, sumR = 0.0f;
 
         for (auto& v : voices) {
             if (!v.active) continue;
-            switch (v.stage) {
+            // v39: this voice's values of the voice field targets (the layer's otherwise).
+            const SynthPolyVoice::VoiceModValues* vmv = v.vmActive ? &v.vm : nullptr;
+            const float atkCoef = vmv ? vmv->atkCoef : atkCoefK, decCoef = vmv ? vmv->decCoef : decCoefK;
+            const float relCoef = vmv ? vmv->relCoef : relCoefK, sus = vmv ? vmv->sus : susK;
+            const float fAtk = vmv ? vmv->fAtk : fAtkK, fDec = vmv ? vmv->fDec : fDecK;
+            const float fRel = vmv ? vmv->fRel : fRelK, fSus = vmv ? vmv->fSus : fSusK;
+            const float dAtk = vmv ? vmv->dAtk : dAtkK, dDec = vmv ? vmv->dDec : dDecK, dRel = vmv ? vmv->dRel : dRelK;
+            const float dfAtk = vmv ? vmv->dfAtk : dfAtkK, dfDec = vmv ? vmv->dfDec : dfDecK, dfRel = vmv ? vmv->dfRel : dfRelK;
+            const float shaperDrive = vmv ? vmv->shaperDrive : shaperDriveK;
+            const float shGain = vmv ? vmv->shGain : shGainK, shNorm = vmv ? vmv->shNorm : shNormK;
+            const float hpAlpha = vmv ? vmv->hpAlpha : hpAlphaK;
+            const float osc2Level = vmv ? vmv->osc2 : osc2LevelK;
+            const float driveAmount = vmv ? vmv->driveAmount : driveAmountK;
+            const float driveGain = vmv ? vmv->driveGain : driveGainK, driveNorm = vmv ? vmv->driveNorm : driveNormK;
+            const float levelA = vmv ? vmv->levelA : levelAK, levelB = vmv ? vmv->levelB : levelBK;
+            const float levelC = vmv ? vmv->levelC : levelCK, ringAB = vmv ? vmv->ringAB : ringABK;
+            const float fmCB = vmv ? vmv->fmCB : fmCBK, mixNorm = vmv ? vmv->mixNorm : mixNormK;
+            const float pw = vmv ? std::clamp(pwBase + vmv->pwAdd, 0.05f, 0.95f) : pwBase;
+            const float morphAdd = vmv ? vmv->morphAdd : 0.f;
+            if (v.v38Start) {
+                // v38: a new note restarts OSC B/C, the filter block and the digital contours.
+                v.v38Start = false;
+                for (size_t sIdx = 0; sIdx < 2; ++sIdx) {
+                    auto& o = v.slot[sIdx];
+                    o.phase = v.phase1; o.phase2 = 0.0; o.sub = v.phase1; o.shPhase = 0.0;
+                    o.fb1 = o.fb2 = o.held = o.lp = o.last = 0.f;
+                    for (auto& p : o.sup) p = (lcgNext(v.noiseSeed + uint32_t(&p - o.sup.data()) * 977u) & 0xFFFF) / 65536.0;
+                    const int model = sIdx == 0 ? modelB : modelC;
+                    if (model == 5 && !o.str.empty()) {
+                        // STRING excitation: a noise burst coloured by TONE.
+                        const float tone = std::clamp(sIdx == 0 ? cfg.oscBP2 : cfg.oscCP2, 0.f, 1.f);
+                        const float a = .15f + .85f * tone;
+                        float lp = 0.f;
+                        for (auto& x : o.str) { lp += a * (lcgFloat(v.noiseSeed) - lp); x = lp * .9f; }
+                        o.strW = 0; o.strLp = 0.f;
+                    }
+                }
+                v.f1.reset(); v.f2.reset();
+                v.cutoff2Smooth = mainCutoff2;
+                v.shDc = 0.f;
+                v.f1R.reset(); v.f2R.reset();
+                v.highpassStateR = 0.f; v.shDcR = 0.f;
+                v.osDecimatorR.reset();
+                v.uniStereo = false;
+                v.ampDig.seenStage = -1; v.filtDig.seenStage = -1;
+                v.wtsValid = false; v.wtsT = 1.f; v.wtdAmt = -1.f;
+            }
+            if (ampDigital) {
+                if (!v38::digitalEnvStep(v.ampDig, v.stage, v.env, dAtk, dDec, dRel, sus,
+                                         cfg.ampAtkShape, cfg.ampDecShape, cfg.ampRelShape, true)) {
+                    v.env = 0.f; v.active = false;
+                }
+            } else switch (v.stage) {
                 case 1:
                     v.env += (1.2f - v.env) * atkCoef;
                     if (v.env >= 1.0f) { v.env = 1.0f; v.stage = 2; }
@@ -656,7 +1199,10 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
             if (!v.active) continue;
             // The filter contour runs its own stages: a long filter attack is never
             // cut short by a fast amplitude attack (and vice versa).
-            switch (v.fStage) {
+            if (filtDigital) {
+                v38::digitalEnvStep(v.filtDig, v.fStage, v.filtEnv, dfAtk, dfDec, dfRel, fSus,
+                                    cfg.filtAtkShape, cfg.filtDecShape, cfg.filtRelShape, false);
+            } else switch (v.fStage) {
                 case 1:
                     v.filtEnv += (1.2f - v.filtEnv) * fAtk;
                     if (v.filtEnv >= 1.0f) { v.filtEnv = 1.0f; v.fStage = 2; }
@@ -664,19 +1210,6 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                 case 2: v.filtEnv = fSus + (v.filtEnv - fSus) * fDec; break;
                 case 4: v.filtEnv *= fRel; break;
                 default: break;
-            }
-            if (synthesisType == 3) {
-                for (size_t i = 0; i < 4; ++i) {
-                    switch (v.opStage[i]) {
-                        case 1:
-                            v.opEnv[i] += (1.2f - v.opEnv[i]) * opAtk[i];
-                            if (v.opEnv[i] >= 1.f) { v.opEnv[i] = 1.f; v.opStage[i] = 2; }
-                            break;
-                        case 2: v.opEnv[i] = opSus[i] + (v.opEnv[i] - opSus[i]) * opDec[i]; break;
-                        case 4: v.opEnv[i] *= relCoef; break;
-                        default: break;
-                    }
-                }
             }
 
             if (controlTick && analog > 0.f) {
@@ -703,17 +1236,87 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
             // wavetables and LA32 no longer fold back into the audible band (see
             // tests/v37_synth_alias.cpp). Noise is drawn once per output sample, so its colour
             // and the pink filter keep their 1x tuning.
-            const float noiseNow = lcgFloat(v.noiseSeed);
+            const float voiceNoise = lcgFloat(v.noiseSeed);
             float pinkNow = 0.f;
             if (synthesisType == 0 && cfg.waveType == 34) {
-                v.pink[0] = .99765f * v.pink[0] + noiseNow * .0990460f;
-                v.pink[1] = .96300f * v.pink[1] + noiseNow * .2965164f;
-                v.pink[2] = .57000f * v.pink[2] + noiseNow * 1.0526913f;
-                pinkNow = (v.pink[0] + v.pink[1] + v.pink[2] + noiseNow * .1848f) * .16f;
+                v.pink[0] = .99765f * v.pink[0] + voiceNoise * .0990460f;
+                v.pink[1] = .96300f * v.pink[1] + voiceNoise * .2965164f;
+                v.pink[2] = .57000f * v.pink[2] + voiceNoise * 1.0526913f;
+                pinkNow = (v.pink[0] + v.pink[1] + v.pink[2] + voiceNoise * .1848f) * .16f;
             }
-            float oscOs[2];
+            // v39 unison inside the oscillator: OSC A runs once per copy (own phases, pitch
+            // ratio, L/R gain and frame offset); OSC B / C, the ring and the filter run once.
+            const bool uniOn = v.uniCount > 0;
+            const int nCopies = uniOn ? std::clamp(v.uniCount, 1, SYNTH_MAX_UNISON_COPIES) : 1;
+            const UniLayout* lay = uniOn ? &uniLayout(nCopies, cfg) : nullptr;
+            const int uniCentre = lay ? lay->center : 0;
+            const bool stereoNow = nCopies > 1 && cfg.unisonSpread > 1e-3f;
+            if (stereoNow && !v.uniStereo) {
+                // Mono -> stereo: the right channel starts from the left channel's state.
+                v.f1R.ic1 = v.f1.ic1; v.f1R.ic2 = v.f1.ic2; v.f1R.ic3 = v.f1.ic3; v.f1R.ic4 = v.f1.ic4;
+                v.f1R.fbY = v.f1.fbY; v.f1R.lad = v.f1.lad; v.f1R.vow = v.f1.vow;
+                v.f2R.ic1 = v.f2.ic1; v.f2R.ic2 = v.f2.ic2; v.f2R.ic3 = v.f2.ic3; v.f2R.ic4 = v.f2.ic4;
+                v.f2R.fbY = v.f2.fbY; v.f2R.lad = v.f2.lad; v.f2R.vow = v.f2.vow;
+                std::copy(v.f1.comb.begin(), v.f1.comb.end(), v.f1R.comb.begin()); v.f1R.combW = v.f1.combW; v.f1R.combLp = v.f1.combLp;
+                std::copy(v.f2.comb.begin(), v.f2.comb.end(), v.f2R.comb.begin()); v.f2R.combW = v.f2.combW; v.f2R.combLp = v.f2.combLp;
+                v.highpassStateR = v.highpassState; v.shDcR = v.shDc;
+                v.osDecimatorR = v.osDecimator;
+            }
+            v.uniStereo = stereoNow;
+            std::array<float, SYNTH_MAX_UNISON_COPIES> copyNoise{};
+            if (nCopies > 1 && synthesisType == 0) for (int k = 0; k < nCopies; ++k) copyNoise[size_t(k)] = lcgFloat(v.uni[size_t(k)].seed);
+            // v39 WAVETABLE read-out for this voice: distortion parameter and, every control
+            // tick, a rebuilt cycle when its inputs changed (Vital's method: one prepared cycle
+            // per voice, the unison copies only interpolate it). FRAMES spread without a
+            // spectral morph keeps the per-copy read-out (each copy reads its own frame).
+            float wtPos = 0.f, wtdP = 1.f, wtSpeed = 1.f;
+            bool wtSpecNow = false;
+            const int vIdx = int(&v - voices.data());
+            // FRAMES spread on a multi-frame table (no spectral morph): one cycle per copy, in
+            // the layer's pool (maintainEngines); per-copy read-out until it exists.
+            const int wtIdxV = wtEngine ? std::clamp(cfg.wavetableIdx, 0, int(wtBank.size()) - 1) : 0;
+            const bool wtFrames = wtEngine && lay && nCopies > 1 && cfg.uniFrameSpread > 1e-4f && wtSpecType == 0
+                               && wtBank[size_t(wtIdxV)].frameCount() > 1;
+            const int wtMode = wtFrames ? 1 : 0;
+            const bool wtCycle = wtEngine && (!wtFrames || wtCopyPool != nullptr);
+            if (wtEngine) {
+                wtPos = std::clamp(cfg.wavetableMorph+(wheelCustom?wheel:0.f)*cfg.wheelWtMorph+morphAdd,0.f,1.f);
+                if (wtDistType > 0) {
+                    const float amt = std::clamp(cfg.wtDistAmt + (vmv ? vmv->distAdd : 0.f), 0.f, 1.f);
+                    if (amt != v.wtdAmt || v.wtdType != wtDistType) {
+                        v.wtdAmt = amt; v.wtdType = wtDistType; v.wtdPar = wtspec::distortParam(wtDistType, amt);
+                    }
+                    wtdP = v.wtdPar;
+                    wtSpeed = wtspec::distortSpeed(wtDistType, wtdP);
+                }
+                if (wtCycle) {
+                    if (v.wtsT < 1.f) v.wtsT = std::min(1.f, v.wtsT + wtXfStep);
+                    if (!v.wtsValid || (controlTick && v.wtsT >= 1.f)) {
+                        const int wtIdx = std::clamp(cfg.wavetableIdx, 0, int(wtBank.size()) - 1);
+                        double maxR = 1.0;
+                        if (lay) for (int k = 0; k < nCopies; ++k) maxR = std::max(maxR, lay->ratio[size_t(k)]);
+                        const double maxInc = incFull * .5 * maxR * double(wtSpeed) * 1.02;
+                        const int harm = std::clamp(int(.45 / std::max(1e-7, maxInc)), 1, wtspec::H - 1);
+                        const float amt = wtSpecType > 0 ? std::clamp(cfg.wtSpecAmt + (vmv ? vmv->specAdd : 0.f), 0.f, 1.f) : 0.f;
+                        const auto& wtSel = wtBank[size_t(wtIdx)];
+                        const void* srcId = wtSpecType > 0 ? static_cast<const void*>(wtSel.spectra.get()) : static_cast<const void*>(wtSel.mips.get());
+                        const bool need = !v.wtsValid || v.wtsType != wtSpecType || v.wtsSrc != srcId || v.wtsMode != wtMode
+                            || std::abs(amt - v.wtsAmt) > 1e-4f || std::abs(wtPos - v.wtsPos) > 1e-4f
+                            || harm < v.wtsHarm || (v.wtsHarm < wtspec::H - 1 && harm > v.wtsHarm + v.wtsHarm / 8 + 1)
+                            || (wtMode == 1 && (v.wtsN != nCopies || std::abs(v.wtsFs - cfg.uniFrameSpread) > 1e-4f));
+                        if (need) {
+                            if (v.wtsMode != wtMode) v.wtsValid = false;   // other buffers: start afresh
+                            if (wtMode == 1) wtCopyBuild(v, vIdx, wtBank, wtIdx, wtPos, harm, nCopies, lay->frame.data(), cfg.uniFrameSpread);
+                            else wtSpecBuild(v, vIdx, wtBank, wtIdx, wtPos, wtSpecType, amt, harm);
+                        }
+                    }
+                    wtSpecNow = v.wtsValid && v.wtsMode == wtMode;
+                }
+            }
+            float oscOs[2], oscOsR[2];
             for (int os = 0; os < 2; ++os) {
-            const double inc = incFull * .5, inc2 = inc2Full * .5;
+            double inc = incFull * .5, inc2 = inc2Full * .5;
+            const double incBase = inc, inc2Base = inc2;
             auto saw = [this](double phase, double step) -> float {
                 return naiveSaw(phase) - polyBLEP(phase, step);
             };
@@ -753,6 +1356,21 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                 v.syncCarry = carry;
                 return out;
             };
+            float accL = 0.f, accR = 0.f, slotB = 0.f, slotC = 0.f, ringTerm = 0.f;
+            for (int k = 0; k < nCopies; ++k) {
+            if (uniOn) {
+                auto& u = v.uni[size_t(k)];
+                v.phase1 = u.phase1;
+                if (synthesisType == 0) {   // WAVETABLE only uses phase1
+                    v.phase2 = u.phase2; v.phase3 = u.phase3; v.phaseSub = u.phaseSub;
+                    v.syncCarry = u.syncCarry; v.hyperPhase = u.hyperPhase;
+                }
+                const double r = lay->ratio[size_t(k)] * u.analogRatio;
+                inc = std::clamp(incBase * r, 5e-8, .45);
+                inc2 = std::clamp(inc2Base * r, 5e-8, .45);
+            }
+            const float noiseNow = nCopies > 1 ? copyNoise[size_t(k)] : voiceNoise;
+            const float frameOff = lay ? lay->frame[size_t(k)] : 0.f;
             float osc = 0.0f;
             if(synthesisType == 0) switch (cfg.waveType) {
                 case 0: osc = saw(v.phase1, inc); break;
@@ -774,7 +1392,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                     osc = noiseNow * 0.55f;
                     break;
                 case 6:
-                    osc = readWavetable(cfg.wavetableIdx, v.phase1, inc);
+                    osc = readWavetable(cfg.wavetableIdx, v.phase1, inc, cfg.wavetableMorph + morphAdd + frameOff);   // MORPH = position in a multi-frame table
                     break;
                 case 7: // hard sync (slave ratio follows OSC 2 tuning)
                     osc = syncSaw(inc * (2.0 + 0.5 * osc2Ratio));
@@ -934,151 +1552,139 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                 }
                 default: osc = fastSin(2.0f * PI_F * static_cast<float>(v.phase1)); break;
             }
-            if (synthesisType == 1) {
-                const double modPhase=v.phase2;
-                const float mod=fastSin(2.f*PI_F*float(modPhase));
-                // Phase-modulation sidebands can exceed Nyquist even when the
-                // carrier itself is within range. Dynamically taper index at
-                // high notes rather than letting every bright FM patch alias.
-                const float ratio=std::clamp(cfg.fmRatio,.25f,12.f);
-                const float sidebandBudget=std::max(0.f, (.45f/std::max(float(inc),1.e-5f)-1.f)/ratio-1.5f);
-                const float index=std::min(std::clamp(cfg.fmIndex,0.f,8.f),sidebandBudget);
-                osc=fastSin(2.f*PI_F*float(v.phase1)+index*mod)*.8f;
-                v.phase2=std::fmod(v.phase2+std::min(.45,inc*std::clamp(double(cfg.fmRatio),.25,12.)),1.);
-            } else if ((synthesisType == 2 || synthesisType == 4) && !wtBank.empty()) {
+            if (synthesisType == 2 && !wtBank.empty()) {
                 const int index=std::clamp(cfg.wavetableIdx,0,int(wtBank.size())-1);
                 const int next=(index+1)%int(wtBank.size());
-                const float morph=std::clamp(cfg.wavetableMorph+(wheelCustom?wheel:0.f)*cfg.wheelWtMorph,0.f,1.f);
-                const float table=readWavetable(index,v.phase1,inc)*(1.f-morph)+readWavetable(next,v.phase1,inc)*morph;
-                if (synthesisType == 2) osc = table;
-                else {
-                    // LA hybrid: wavetable partial + DCO partial (saw/pulse mixer), optional ring.
-                    const float dcoSum = sawLevel + pulseLevel;
-                    const float dco = dcoSum > .001f
-                        ? (sawLevel * saw(v.phase1, inc) + pulseLevel * pulse(v.phase1, inc, pw)) / std::max(1.f, dcoSum)
-                        : 0.f;
-                    osc = 1.6f * ((1.f - laRing) * ((1.f - laMix) * table + laMix * dco) + laRing * table * dco * 1.5f);
-                }
-            } else if (synthesisType == 7) {
-                // LA32: partial 1 = mixer (SAW or PULSE, PW), partial 2 = OSC 2 (ratio,
-                // level, wave), RING = ring modulation. The TVF cutoff (filter section and
-                // its envelope, per voice) drives the LA32 waveform; the filter is bypassed.
-                const float hz = float(incFull) * sr;            // the note's real frequency
-                const float waveLen = 1.f / std::max(float(inc), 1e-6f);
-                const float cutoffLa = std::clamp(128.f + 16.f * std::log2(std::max(v.cutoffSmooth, 1.f) / std::max(hz, 1.f)), 0.f, 255.f);
-                const float pulseFactor = std::clamp(pw <= .5f ? pw : 1.f - pw, .126f, .5f);
-                const bool saw1 = sawLevel >= pulseLevel;
-                const float p1 = la32Partial(v.phase1, waveLen, cutoffLa, pulseFactor, la32ResBase, la32ResDecay, saw1);
-                float mixed = p1 * std::max(sawLevel, pulseLevel);
-                if (osc2Level > 0.0001f) {
-                    const double inc2 = std::min(.45, inc * double(osc2Ratio));
-                    const float waveLen2 = 1.f / std::max(float(inc2), 1e-6f);
-                    const float cutoff2 = std::clamp(cutoffLa - 16.f * std::log2(std::max(osc2Ratio, .01f)), 0.f, 255.f);
-                    const float p2 = la32Partial(v.phase2, waveLen2, cutoff2, pulseFactor, la32ResBase, la32ResDecay, cfg.osc2Wave != 1);
-                    const float ring = std::clamp(cfg.laRing, 0.f, 1.f);
-                    mixed += osc2Level * ((1.f - ring) * p2 + ring * p1 * p2);
-                    v.phase2 += inc2;
-                    if (v.phase2 >= 1.0) v.phase2 -= std::floor(v.phase2);
-                }
-                osc = mixed * .5f;
-            } else if (synthesisType == 3) {
-                // FM4: four sine operators. Modulator outputs are phase offsets in radians,
-                // limited per note so that the strongest sidebands stay below Nyquist.
-                const float velDepth = 1.f - fm4VelMod * (1.f - v.velNorm);
-                std::array<float,4> out{};
-                float carriers = 0.f;
-                for (int i = 3; i >= 0; --i) {
-                    const size_t k = size_t(i);
-                    float m = 0.f;
-                    for (int j = 0; j < 4; ++j) if (algorithm.mods[k] & (1u << j)) m += out[size_t(j)];
-                    if (i == 3 && fm4Feedback > 0.f) m += fm4Feedback * .5f * (v.fbPrev1 + v.fbPrev2);
-                    const float s = fastSin(2.f * PI_F * float(v.opPhase[k]) + m);
-                    if (algorithm.carriers & (1u << i)) {
-                        carriers += s * opLvl[k] * v.opEnv[k];
-                    } else {
-                        out[k] = s * opLvl[k] * v.opEnv[k] * FM4_MAX_INDEX * velDepth * v.opScale[k];
+                const float morph=std::clamp(cfg.wavetableMorph+(wheelCustom?wheel:0.f)*cfg.wheelWtMorph+morphAdd,0.f,1.f);
+                // A multi-frame table (imported Vital / Surge table) is scanned by MORPH; a
+                // factory single-frame table keeps its morph towards the next table.
+                if (wtSpecNow) {
+                    // v39: the voice's prepared cycle (+ the phase distortion, if any).
+                    float win = 1.f;
+                    float p;
+                    if (wtDistType > 0) p = wtspec::distortPhase(wtDistType, wtdP, wtOrigin, float(v.phase1), win) * float(SYNTH_WAVETABLE_SIZE);
+                    else p = float(v.phase1 * double(SYNTH_WAVETABLE_SIZE));
+                    const int i0 = std::min(int(p), SYNTH_WAVETABLE_SIZE - 1);
+                    const float fr = p - float(i0);
+                    const float* B = wtMode == 1 ? wtCopyBuffer(vIdx, k, v.wtsCur) : wtsBuffer(vIdx, v.wtsCur);
+                    float val = B[i0] + (B[i0 + 1] - B[i0]) * fr;
+                    if (v.wtsT < 1.f) {
+                        const float* A = wtMode == 1 ? wtCopyBuffer(vIdx, k, 1 - v.wtsCur) : wtsBuffer(vIdx, 1 - v.wtsCur);
+                        const float va = A[i0] + (A[i0 + 1] - A[i0]) * fr;
+                        val = va + (val - va) * v.wtsT;
                     }
-                    if (i == 3) { v.fbPrev2 = v.fbPrev1; v.fbPrev1 = s; }
-                    v.opPhase[k] += std::min(.45, inc * double(opRat[k]));
-                    if (v.opPhase[k] >= 1.0) v.opPhase[k] -= std::floor(v.opPhase[k]);
+                    osc = val * win;
+                } else if (!wtFxOn) {
+                    osc = wtBank[size_t(index)].frameCount()>1
+                        ? readWavetable(index,v.phase1,inc,morph+frameOff)
+                        : readWavetable(index,v.phase1,inc)*(1.f-morph)+readWavetable(next,v.phase1,inc)*morph;
+                } else {
+                    // FRAMES spread (each copy reads its own frame) with a phase distortion.
+                    float win = 1.f;
+                    const double ph = wtspec::distortPhase(wtDistType, wtdP, wtOrigin, float(v.phase1), win);
+                    const double st = inc * double(wtSpeed);
+                    osc = win * (wtBank[size_t(index)].frameCount()>1
+                        ? readWavetable(index,ph,st,morph+frameOff)
+                        : readWavetable(index,ph,st)*(1.f-morph)+readWavetable(next,ph,st)*morph);
                 }
-                osc = carriers * carrierNorm;
+            }
+            if (slotsOn && k == uniCentre) {
+                // OSC B / C follow the centre copy (sync, ring) at the note's own pitch.
+                const bool syncReset = v.phase1 + incBase >= 1.0;
+                slotC = modelC ? renderSlot(1, v, incBase, 0.f, syncReset, voiceNoise) : 0.f;
+                slotB = modelB ? renderSlot(0, v, incBase, fmCB * slotC, syncReset, voiceNoise) : 0.f;
+                ringTerm = ringAB * osc * slotB * 1.4f;
             }
             v.phase1 += inc;
             if (v.phase1 >= 1.0) v.phase1 -= std::floor(v.phase1);
             v.phaseSub += inc * 0.5;
             if (v.phaseSub >= 1.0) v.phaseSub -= std::floor(v.phaseSub);
-            oscOs[os] = osc;
+            if (uniOn) {
+                auto& u = v.uni[size_t(k)];
+                u.phase1 = v.phase1;
+                if (synthesisType == 0) {
+                    u.phase2 = v.phase2; u.phase3 = v.phase3; u.phaseSub = v.phaseSub;
+                    u.syncCarry = v.syncCarry; u.hyperPhase = v.hyperPhase;
+                }
+                accL += osc * lay->gainL[size_t(k)];
+                accR += osc * lay->gainR[size_t(k)];
+            } else {
+                accL = accR = osc;
+            }
+            }   // copies
+            inc = incBase; inc2 = inc2Base;
+            // v38 mixer: OSC A + OSC B + OSC C + ring A x B; OSC C can phase-modulate OSC B.
+            if (slotsOn) {
+                accL = (accL * levelA + slotB * levelB + slotC * levelC + ringTerm) * mixNorm;
+                accR = stereoNow ? (accR * levelA + slotB * levelB + slotC * levelC + ringTerm) * mixNorm : accL;
+            } else if (levelA < .999f) {
+                accL *= levelA; accR *= levelA;
+            }
+            oscOs[os] = accL;
+            oscOsR[os] = accR;
             }
             const double inc = incFull;
             const float osc = v.osDecimator.process(oscOs[0], oscOs[1]);
+            const float oscR = stereoNow ? v.osDecimatorR.process(oscOsR[0], oscOsR[1]) : osc;
 
             // Per-note filter: recalculate expensive frequency coefficients at 1/16th
             // audio rate; run the actual filter at full sample rate.
             if (controlTick) {
                 const float keyRatio = std::exp2((v.playedKey - 60) *
                     (cfg.filterKeyTrack / 12.0f));
-                const float envRatio = std::exp2(std::clamp(cfg.filterEnvAmt,
+                const float envRatio = std::exp2(std::clamp(vmv ? vmv->filtEnv : cfg.filterEnvAmt,
                     -1.0f, 1.0f) * 5.0f * v.filtEnv);
                 const float velRatio = 1.0f + cfg.velToCutoff * v.velNorm * 2.0f;
                 const float cutoff = std::clamp((mainCutoff + filterLfo) *
                     envRatio * velRatio * keyRatio * v.cutoffSpread * v.modCutMul, 30.0f, maxCutoff);
                 v.cutoffSmooth = std::clamp(cutoff + smooth * (v.cutoffSmooth - cutoff), 30.0f, maxCutoff);
-                const float g = std::tan(PI_F * v.cutoffSmooth / sr);
-                v.filterA1 = 1.0f / (1.0f + g * (g + resonanceK));
-                v.filterA2 = g * v.filterA1;
-                v.filterA3 = g * v.filterA2;
-                v.ladderG = g / (1.f + g);
-                if (fourPole) for (auto& s : v.ladder) if (std::abs(s) < 1e-20f) s = 0.f;
-                if (synthesisType == 3) {
-                    // Sideband budget per modulator: (index + 1) · ratio · f0 must stay < 0.45 · sr.
-                    const float room = .45f / std::max(float(inc), 1e-6f) - maxCarrierRatio;
-                    for (size_t i = 0; i < 4; ++i) {
-                        const float maxIndex = std::max(0.f, room / opRat[i] - 1.f);
-                        const float wanted = opLvl[i] * FM4_MAX_INDEX + 1e-6f;
-                        v.opScale[i] = std::clamp(maxIndex / wanted, 0.f, 1.f);
-                    }
+                v38::filterCoefs(v.f1c, filterType, v.cutoffSmooth, vmv ? vmv->res : cfg.resonanceQ, sr);
+                for (auto& st : v.f1.lad) if (std::abs(st) < 1e-20f) st = 0.f;
+                if (stereoNow) for (auto& st : v.f1R.lad) if (std::abs(st) < 1e-20f) st = 0.f;
+                if (f2On) {
+                    // FILTER 2: own cutoff, envelope amount and key tracking; shares the
+                    // filter contour, velocity, LFO and modulation of FILTER 1.
+                    const float key2 = std::exp2((v.playedKey - 60) * (cfg.filter2KeyTrack / 12.0f));
+                    const float env2 = std::exp2(std::clamp(vmv ? vmv->filt2Env : cfg.filter2EnvAmt, -1.f, 1.f) * 5.f * v.filtEnv);
+                    const float cut2 = std::clamp(((vmv ? mainCutoff2 * vmv->cut2Mul : mainCutoff2) + filterLfo) * env2 * velRatio * key2 * v.cutoffSpread * v.modCutMul,
+                                                  30.f, maxCutoff);
+                    v.cutoff2Smooth = std::clamp(cut2 + smooth * (v.cutoff2Smooth - cut2), 30.f, maxCutoff);
+                    v38::filterCoefs(v.f2c, filter2Type, v.cutoff2Smooth, vmv ? vmv->res2 : cfg.resonance2Q, sr);
+                    for (auto& st : v.f2.lad) if (std::abs(st) < 1e-20f) st = 0.f;
+                    if (stereoNow) for (auto& st : v.f2R.lad) if (std::abs(st) < 1e-20f) st = 0.f;
                 }
             }
 
-            // One-pole high-pass (pre-VCF) + filter.
-            v.highpassState = (1.0f - hpAlpha) * osc + hpAlpha * v.highpassState;
-            float input = osc - v.highpassState;
-            if (driveAmount > 0.001f) input = fastTanh(input * driveGain) * driveNorm;
-            float filtered;
-            if (synthesisType == 7) {
-                filtered = input;                    // LA32: the waveform is already "filtered"
-            } else if (fourPole) {
-                // 4-pole low-pass: four TPT one-pole stages with a solved (zero-delay)
-                // feedback path and a saturating input stage. 24 dB/oct.
-                const float G = v.ladderG, b = 1.f - G;
-                auto& s = v.ladder;
-                const float G2 = G * G, G3 = G2 * G, G4 = G3 * G;
-                const float sigma = b * (G3 * s[0] + G2 * s[1] + G * s[2] + s[3]);
-                const float y4 = (G4 * input + sigma) / (1.f + ladderK * G4);
-                float x = fastTanh((input - ladderK * y4) * ladderDrive) / ladderDrive;
-                for (size_t i = 0; i < 4; ++i) {
-                    const float vv = (x - s[i]) * G;
-                    const float y = vv + s[i];
-                    s[i] = y + vv;
-                    x = y;
+            // One-pole high-pass (pre-VCF), drive, FILTER 1 -> WAVESHAPER -> FILTER 2
+            // (serie, Surge's default) or FILTER 1 + FILTER 2 -> WAVESHAPER (paralelo).
+            // v39: with a stereo unison spread the block runs once per channel (shared coefficients).
+            auto chain = [&](float x, v38::FilterState& s1, v38::FilterState& s2, float& hpState, float& dcState) -> float {
+                hpState = (1.0f - hpAlpha) * x + hpAlpha * hpState;
+                float input = x - hpState;
+                if (driveAmount > 0.001f) input = fastTanh(input * driveGain) * driveNorm;
+                auto shape = [&](float y0) {
+                    if (shaperType == 0) return y0;
+                    const float y = v38::shaperRaw(shaperType, y0 * shGain, shaperDrive) * shNorm;
+                    dcState += dcCoef * (y - dcState);     // DC blocker (RECT / ASYM / FUZZ)
+                    return y - dcState;
+                };
+                float filtered;
+                if (parallel) {
+                    filtered = shape(.6f * (v38::filterProcess(s1, v.f1c, filterType, input) +
+                                            v38::filterProcess(s2, v.f2c, filter2Type, input)));
+                } else {
+                    filtered = shape(v38::filterProcess(s1, v.f1c, filterType, input));
+                    if (f2On) filtered = v38::filterProcess(s2, v.f2c, filter2Type, filtered);
                 }
-                filtered = x * ladderComp;
-            } else {
-                const float a1 = v.filterA1;
-                const float a2 = v.filterA2;
-                const float a3 = v.filterA3;
-                const float v3 = input - v.filterIc2;
-                const float bp = a1 * v.filterIc1 + a2 * v3;
-                const float lp = v.filterIc2 + a2 * v.filterIc1 + a3 * v3;
-                v.filterIc1 = 2.0f * bp - v.filterIc1;
-                v.filterIc2 = 2.0f * lp - v.filterIc2;
-                filtered = lp;
-                if (filterType == 1) filtered = input - resonanceK * bp - lp;
-                if (filterType == 2) filtered = bp;
-                if (filterType == 3) filtered = input - resonanceK * bp; // true notch = LP + HP
-            }
+                return filtered;
+            };
+            const float filtered = chain(osc, v.f1, v.f2, v.highpassState, v.shDc);
             float amp = filtered * v.env * v.velGain * v.unisonScale * layerGain * ampLfo * v.modAmpMul;
+            float ampR = amp;
+            if (stereoNow) {
+                const float filteredR = chain(oscR, v.f1R, v.f2R, v.highpassStateR, v.shDcR);
+                ampR = filteredR * v.env * v.velGain * v.unisonScale * layerGain * ampLfo * v.modAmpMul;
+            }
 
             // Attack transient (PCM-style partial, procedural): added after the filter and
             // outside the amplitude contour, so a slow pad keeps an immediate attack.
@@ -1116,15 +1722,18 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                 }
                 v.transEnv *= transDecayCoef;
                 v.transPhase += inc;
-                amp += t * transientLevel * v.velGain * v.unisonScale * layerGain * ampLfo;
+                const float tAdd = t * transientLevel * v.velGain * v.unisonScale * layerGain * ampLfo;
+                amp += tAdd;
+                ampR += tAdd;
             }
             if (v.fastRelease) {
                 v.killFade -= killStep;
                 if (v.killFade <= 0.f) { v.killFade = 0.f; v.active = false; }
                 amp *= v.killFade;
+                ampR *= v.killFade;
             }
             const float outL=amp*v.panGainL;
-            const float outR=amp*v.panGainR;
+            const float outR=ampR*v.panGainR;
             v.lastOutputL=outL;
             v.lastOutputR=outR;
             sumL += outL;
@@ -1145,6 +1754,17 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
 void StageSynthModule::init(float sr) {
     initFastMath();   // v32.4: build the sine table off the audio thread
     sr_ = (sr > 8000.0f) ? sr : 48000.0f;
+    {   // v39: MT-32 emulators run at the host rate: maintainEngines() rebuilds them.
+        std::lock_guard<std::mutex> lock(mt32Mutex_);
+        for (size_t l = 0; l < mt32Owner_.size(); ++l) {
+            mt32Live_[l].store(nullptr, std::memory_order_release);
+            if (mt32Owner_[l]) mt32Retired_.push_back({std::move(mt32Owner_[l]), audioEpoch_.now()});
+            mt32Owner_[l].reset();
+            wtCopyLive_[l].store(nullptr, std::memory_order_release);
+            if (wtCopyOwner_[l]) wtCopyRetired_.push_back({std::move(wtCopyOwner_[l]), audioEpoch_.now()});
+            wtCopyOwner_[l].reset();
+        }
+    }
     Dx7LayerEngine::initTables(sr_);
     for (auto& l : layers) l.init(sr_);
     for (auto& fx : layerInsertDSP) fx.init(sr_);
@@ -1158,28 +1778,57 @@ void StageSynthModule::init(float sr) {
 }
 
 namespace {
-void buildWavetableMip(Wavetable& wt){
-    constexpr int N=SYNTH_WAVETABLE_SIZE;
-    // DFT offline; the audio callback uses only two interpolated lookups.
-    std::array<float,N/2+1> real{},imag{};
-    for(int k=0;k<=N/2;k++){
-        for(int n=0;n<N;n++){
-            const float theta=2.f*PI_F*float(k*n)/N;
-            real[k]+=wt.data[n]*std::cos(theta)/N;
-            imag[k]-=wt.data[n]*std::sin(theta)/N;
-        }
+namespace {
+// In-place radix-2 FFT (inverse when `inverse`), N a power of two. Control thread only.
+void wtFft(std::vector<std::complex<double>>& a, bool inverse) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
     }
-    for(int level=0;level<8;level++){
-        const int harmonics=std::max(1,128>>level);
-        for(int n=0;n<N;n++){
-            float v=real[0];
-            for(int k=1;k<=harmonics;k++){
-                const float theta=2.f*PI_F*float(k*n)/N;
-                v+=((k==N/2)?1.f:2.f)*(real[k]*std::cos(theta)-imag[k]*std::sin(theta));
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const double ang = (inverse ? 2.0 : -2.0) * 3.14159265358979323846 / double(len);
+        const std::complex<double> wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> w(1.0);
+            for (size_t k = 0; k < len / 2; ++k) {
+                const auto u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl;
             }
-            wt.mip[level][n]=v;
         }
     }
+    if (inverse) for (auto& x : a) x /= double(n);
+}
+WavetableMips mipsOfFrame(const std::array<float, SYNTH_WAVETABLE_SIZE>& frame, wtspec::Spectrum* spectrum) {
+    constexpr int N = SYNTH_WAVETABLE_SIZE;
+    std::vector<std::complex<double>> spec(N), work(N);
+    for (int n = 0; n < N; ++n) spec[size_t(n)] = frame[size_t(n)];
+    wtFft(spec, false);
+    if (spectrum) wtspec::spectrumFromDft(spec.data(), *spectrum);
+    WavetableMips out{};
+    for (int level = 0; level < SYNTH_WT_MIPS; ++level) {
+        const int harmonics = std::max(1, (N / 2) >> level);
+        std::fill(work.begin(), work.end(), std::complex<double>(0.0));
+        work[0] = spec[0];
+        for (int k = 1; k <= harmonics && k < N / 2; ++k) { work[size_t(k)] = spec[size_t(k)]; work[size_t(N - k)] = spec[size_t(N - k)]; }
+        if (harmonics >= N / 2) work[size_t(N / 2)] = spec[size_t(N / 2)];
+        wtFft(work, true);
+        for (int n = 0; n < N; ++n) out[size_t(level)][size_t(n)] = float(work[size_t(n)].real());
+    }
+    return out;
+}
+}
+// Band-limited mips for every frame (FFT: an imported 64-frame table builds in a few ms).
+void buildWavetableMip(Wavetable& wt){
+    auto mips = std::make_shared<std::vector<WavetableMips>>();
+    auto spectra = std::make_shared<std::vector<wtspec::Spectrum>>(1 + wt.extraFrames.size());
+    mips->reserve(1 + wt.extraFrames.size());
+    mips->push_back(mipsOfFrame(wt.data, &(*spectra)[0]));
+    for (size_t i = 0; i < wt.extraFrames.size(); ++i) mips->push_back(mipsOfFrame(wt.extraFrames[i], &(*spectra)[i + 1]));
+    wt.mips = std::move(mips);
+    wt.spectra = std::move(spectra);
 }
 }
 void StageSynthModule::generateDefaultWavetables() {
@@ -1266,6 +1915,8 @@ void StageSynthModule::generateDefaultWavetables() {
         buildWavetableMip(wt);
         wavetableBank.push_back(std::move(wt));
     }
+    for (const auto& user : userTables_)
+        if (wavetableBank.size() < size_t(SYNTH_WT_MAX_TABLES)) wavetableBank.push_back(user);
     wavetables_.publish(std::make_shared<const std::vector<Wavetable>>(wavetableBank));
 }
 
@@ -1273,7 +1924,8 @@ void StageSynthModule::addWavetable(const Wavetable& wt) {
     Wavetable prepared=wt;
     buildWavetableMip(prepared);
     std::lock_guard<std::mutex> lock(wtMutex);
-    if (wavetableBank.size()<64){
+    if (wavetableBank.size()<size_t(SYNTH_WT_MAX_TABLES)){
+        userTables_.push_back(prepared);
         wavetableBank.push_back(std::move(prepared));
         wavetables_.publish(std::make_shared<const std::vector<Wavetable>>(wavetableBank));
     }
@@ -1282,6 +1934,7 @@ void StageSynthModule::addWavetable(const Wavetable& wt) {
 void StageSynthModule::clearWavetables() {
     std::lock_guard<std::mutex> lock(wtMutex);
     wavetableBank.clear();
+    userTables_.clear();
     wavetables_.publish(std::make_shared<const std::vector<Wavetable>>(wavetableBank));
 }
 
@@ -1567,6 +2220,18 @@ void StageSynthModule::allNotesOff() {
 void StageSynthModule::render(float* outInterleavedStereo, unsigned int numFrames,
                              const std::array<float*, SYNTH_LAYER_COUNT>* layerStems) {
     AudioEpoch::Scope epochScope{audioEpoch_};
+    // v39: pick up the MT-32 emulators published by maintainEngines() (before any early
+    // return: a retired one is freed two callbacks later, so no layer may keep it).
+    for (size_t l = 0; l < layers.size(); ++l) {
+        Mt32LayerEngine* m = mt32Live_[l].load(std::memory_order_acquire);
+        if (layers[l].mt32 != m) { layers[l].mt32 = m; layers[l].mt32AppliedRevision = ~0u; }
+        float* pool = wtCopyLive_[l].load(std::memory_order_acquire);
+        if (layers[l].wtCopyPool != pool) {
+            // Another pool (or none): the voices rebuild their cycles from scratch.
+            layers[l].wtCopyPool = pool;
+            for (auto& v : layers[l].voices) if (v.wtsMode == 1) v.wtsValid = false;
+        }
+    }
     if (!needsRender()) {
         masterSmooth_ = 0.f;
         return;
@@ -1783,8 +2448,12 @@ void StageSynthModule::setModMatrix(const std::vector<ModConnectionSpec>& specs)
         if (snap->count >= MOD_MAX_CONNECTIONS) break;
         int layer = -1, target = -1;
         if (spec.source < 0 || spec.source >= MOD_SOURCE_COUNT || !modResolveTarget(spec.target, layer, target)) continue;
-        const int voice = modTargets()[size_t(target)].voice;
-        if (modSourceIsVoice(spec.source) && voice == MVT_NONE) continue;    // per-voice source needs a voice target
+        const auto& def = modTargets()[size_t(target)];
+        int voice = def.voice;
+        if (modSourceIsVoice(spec.source) && voice == MVT_NONE) {
+            if (def.vfield < 0) continue;                   // per-voice source needs a voice target
+            voice = MVT_FIELD;                              // v39: read per voice inside the render
+        }
         auto& c = snap->list[size_t(snap->count++)];
         c.source = spec.source; c.layer = layer; c.target = target; c.voice = voice;
         c.amount = std::clamp(spec.amount, -1.f, 1.f); c.bipolar = spec.bipolar; c.curve = std::clamp(spec.curve, 0, 3);
@@ -1794,6 +2463,72 @@ void StageSynthModule::setModMatrix(const std::vector<ModConnectionSpec>& specs)
     std::lock_guard<std::mutex> lock(modMutex_);
     modSpecs_ = std::move(kept);
     modMatrix_.publish(std::move(snap));
+}
+
+void StageSynthModule::maintainEngines() {
+    std::lock_guard<std::mutex> lock(mt32Mutex_);
+    for (size_t l = 0; l < layers.size(); ++l) {
+        const auto& c = layers[l].cfg;
+        // Kept while the layer still sounds after being switched off (its 10 ms fade).
+        const bool want = c.synthesisType == 6 && (c.enabled || layers[l].voices[0].active);
+        auto& owner = mt32Owner_[l];
+        if (want && (!owner || mt32Rate_[l] != sr_)) {
+            if (owner) {
+                mt32Live_[l].store(nullptr, std::memory_order_release);
+                mt32Retired_.push_back({std::move(owner), audioEpoch_.now()});
+            }
+            owner = Mt32LayerEngine::create(sr_);            // null without the user's ROMs
+            mt32Rate_[l] = sr_;
+            mt32Live_[l].store(owner.get(), std::memory_order_release);
+        } else if (!want && owner) {
+            mt32Live_[l].store(nullptr, std::memory_order_release);
+            mt32Retired_.push_back({std::move(owner), audioEpoch_.now()});
+            owner.reset();
+        }
+    }
+    // v39: per-copy wavetable cycles (FRAMES spread), only while a sounding WAVETABLE layer
+    // spreads the copies over the frames of a multi-frame table (~4 MB per layer).
+    for (size_t l = 0; l < layers.size(); ++l) {
+        const auto& c = layers[l].cfg;
+        bool want = c.synthesisType == 2 && (c.enabled || layers[l].voices[0].active)
+                 && c.uniFrameSpread > 1e-4f && c.unisonVoices > 1 && c.wtSpecType == 0;
+        if (want) {
+            std::lock_guard<std::mutex> wl(wtMutex);
+            const int idx = c.wavetableIdx;
+            want = idx >= 0 && idx < int(wavetableBank.size()) && wavetableBank[size_t(idx)].frameCount() > 1;
+        }
+        auto& owner = wtCopyOwner_[l];
+        if (want && !owner) {
+            owner = std::make_shared<std::vector<float>>(SingleSynthLayer::WT_COPY_POOL_FLOATS, 0.f);
+            wtCopyLive_[l].store(owner->data(), std::memory_order_release);
+        } else if (!want && owner) {
+            wtCopyLive_[l].store(nullptr, std::memory_order_release);
+            wtCopyRetired_.push_back({std::move(owner), audioEpoch_.now()});
+            owner.reset();
+        }
+    }
+    // Free what the audio thread can no longer see (two callbacks later).
+    const uint64_t now = audioEpoch_.now();
+    mt32Retired_.erase(std::remove_if(mt32Retired_.begin(), mt32Retired_.end(),
+                                      [now](const auto& r) { return now >= r.second + 2; }),
+                       mt32Retired_.end());
+    wtCopyRetired_.erase(std::remove_if(wtCopyRetired_.begin(), wtCopyRetired_.end(),
+                                        [now](const auto& r) { return now >= r.second + 2; }),
+                         wtCopyRetired_.end());
+}
+
+int StageSynthModule::wtCopyPoolCount() const {
+    std::lock_guard<std::mutex> lock(mt32Mutex_);
+    int n = 0;
+    for (const auto& o : wtCopyOwner_) n += o ? 1 : 0;
+    return n + int(wtCopyRetired_.size());
+}
+
+int StageSynthModule::mt32EngineCount() const {
+    std::lock_guard<std::mutex> lock(mt32Mutex_);
+    int n = 0;
+    for (const auto& o : mt32Owner_) n += o ? 1 : 0;
+    return n + int(mt32Retired_.size());
 }
 
 std::vector<ModConnectionSpec> StageSynthModule::getModMatrix() const {

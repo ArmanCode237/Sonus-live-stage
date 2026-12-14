@@ -1,13 +1,18 @@
 // Right-click (or the context-menu key, or a long press) on any control with
-// data-param opens its MIDI / OSC mapping menu: scope, LEARN, OSC address, pickup,
-// button mode, range, remove. One instance lives in the shell (event delegation).
+// data-param opens its CONTROL menu. v40: one menu for everything a control offers:
+//   VALOR      type a value, default, copy / paste;
+//   MODULACIÓN the connections that reach the knob (amount, remove one / all);
+//   MIDI / OSC scope, LEARN, OSC address, pickup, button mode, range, remove.
+// One instance lives in the shell (event delegation).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { eventToCssPx } from '../store/uiZoom';
 import { api } from '../api/client';
 import type { Assignment, ButtonMode, LearnCapture, MapScope, MidiSource, Takeover } from '../api/types';
 import { engine } from '../store/engine';
-import { useEngine } from '../store/hooks';
+import { useEngine, useParam } from '../store/hooks';
+import { formatValue, fromNorm, parseEntry, quantize, toNorm } from '../params/spec';
+import { modSource, modTarget, saveModConnections, useModConnections } from '../store/modMatrix';
 import {
   MODULE_LABEL, SCOPE_LABEL, loadMappings, midiLabel, modulePresetLabel, refLabel, setMappingState, sharedWith, sourceLabel,
   soundLayerOf, syncMappingRevision, useMappings,
@@ -197,7 +202,7 @@ function MappingMenu({ target, onClose }: { target: Target; onClose: () => void 
   const alsoDriven = current ? sharedWith({ midi: current.midi, osc: current.osc }, paramId) : [];
   const scopes: MapScope[] = soundLayer >= 0 ? ['sound', 'module', 'program', 'system'] : ['module', 'program', 'system'];
   return (
-    <div ref={ref} className="mapping-menu" role="dialog" aria-label={`Mapeo de ${target.label}`} style={{ left: pos.left, top: pos.top }}>
+    <div ref={ref} className="mapping-menu" role="dialog" aria-label={`Control ${target.label}`} style={{ left: pos.left, top: pos.top }}>
       <header className="mapping-menu__head">
         <strong>{target.label}</strong>
         <span className="mapping-menu__id">{paramId}{owner >= 0 ? ` · ${MODULE_LABEL[owner]}` : ' · GLOBAL'}</span>
@@ -206,6 +211,9 @@ function MappingMenu({ target, onClose }: { target: Target; onClose: () => void 
         </span>
       </header>
 
+      <ValueSection paramId={paramId} label={target.label} />
+      <ModSection paramId={paramId} />
+      <h3 className="mapping-menu__sec">MIDI · OSC</h3>
       <div className="mapping-menu__scopes" role="radiogroup" aria-label="Ámbito del mapeo">
         {scopes.map(s => {
           const disabled = s === 'module' && owner < 0;
@@ -295,6 +303,77 @@ function MappingMenu({ target, onClose }: { target: Target; onClose: () => void 
         </>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- v40 VALOR / MODULACIÓN
+/** Copied value: the raw value and its position in the range (pasted raw when the units match). */
+let copied: { value: number; norm: number; unit: string; label: string } | null = null;
+
+function ValueSection({ paramId, label }: { paramId: string; label: string }) {
+  const { value, spec, set } = useParam(paramId);
+  const text = spec && value !== undefined ? formatValue(spec, value) : '—';
+  const [draft, setDraft] = useState(text);
+  const [bad, setBad] = useState(false);
+  const [, bump] = useState(0);
+  useEffect(() => { setDraft(text); setBad(false); }, [text]);
+  if (!spec || value === undefined) return null;
+  const apply = () => {
+    if (draft.trim() === text.trim()) return;
+    const next = parseEntry(spec, draft, value);
+    if (next === undefined) { setBad(true); return; }
+    set(next);
+  };
+  const paste = () => {
+    if (!copied) return;
+    const raw = copied.unit === spec.unit && copied.value >= spec.min && copied.value <= spec.max ? copied.value : fromNorm(spec, copied.norm);
+    set(quantize(spec, raw, true));
+    notify(`${copied.label} → ${label}`, 'ok');
+  };
+  return (
+    <>
+      <h3 className="mapping-menu__sec">VALOR</h3>
+      <form className="mapping-menu__row" onSubmit={e => { e.preventDefault(); apply(); }}>
+        <input className={`input mapping-menu__num mapping-menu__entry${bad ? ' is-invalid' : ''}`} value={draft} spellCheck={false}
+          aria-label={`${label}: escribe un valor`} aria-invalid={bad || undefined} title="Escribe un valor (p. ej. -3, 250 ms, 2k) e Intro"
+          onChange={e => { setDraft(e.target.value); setBad(false); }} onBlur={apply} />
+        <button type="button" className="btn btn--sm" disabled={value === spec.defaultValue} onClick={() => set(spec.defaultValue)}
+          title={`Valor por defecto: ${formatValue(spec, spec.defaultValue)}`}>POR DEFECTO</button>
+        <button type="button" className="btn btn--sm" onClick={() => { copied = { value, norm: toNorm(spec, value), unit: spec.unit, label }; bump(n => n + 1); notify(`Copiado: ${label} ${text}`); }}>COPIAR</button>
+        <button type="button" className="btn btn--sm" disabled={!copied} title={copied ? `Pegar ${copied.label}` : 'Copia primero el valor de otro control'} onClick={paste}>PEGAR</button>
+      </form>
+    </>
+  );
+}
+
+function ModSection({ paramId }: { paramId: string }) {
+  const list = useModConnections();
+  if (!modTarget(paramId)) return null;
+  const mine = list.filter(c => c.target === paramId);
+  const drop = (keep: (c: typeof list[number]) => boolean, message: string) => void saveModConnections(list.filter(keep), message);
+  return (
+    <>
+      <h3 className="mapping-menu__sec">MODULACIÓN</h3>
+      {mine.length === 0
+        ? <p className="mapping-menu__hint">Sin modulaciones. Arrastra una fuente (LFO, ENV, MACRO…) sobre el knob para conectarla.</p>
+        : (
+          <ul className="mapping-menu__mods">
+            {mine.map(c => {
+              const src = modSource(c.source);
+              return (
+                <li key={c.source}>
+                  <span className="mapping-menu__swatch" style={{ background: src.color }} aria-hidden="true" />
+                  <b>{src.name}</b>
+                  <span className="muted">{c.amount >= 0 ? '+' : ''}{Math.round(c.amount * 100)} %{c.bipolar ? ' ±' : ''}</span>
+                  <button type="button" className="mapping-menu__x" aria-label={`Quitar ${src.name}`} title="Desconectar"
+                    onClick={() => drop(x => !(x.source === c.source && x.target === paramId), `${src.name} desconectado`)}>×</button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      {mine.length > 1 && <button type="button" className="btn btn--sm" onClick={() => drop(x => x.target !== paramId, 'Modulaciones quitadas')}>QUITAR TODAS</button>}
+    </>
   );
 }
 

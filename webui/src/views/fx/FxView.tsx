@@ -1,22 +1,24 @@
-// Effects: four studio racks (EQ + five insert slots + per-channel sends) and
-// the module bus chains (synth bus, organ bus).
+// Effects: four studio racks (EQ + five insert slots + per-channel sends). v40: the sends are a
+// MIXER view (RackMixer.tsx) on the piano, synth and master racks; the organ slots carry a SEND knob.
+// v40 EFFECTS view: a CHAIN bar shows the signal order (EQ + 5 slots, drag to reorder, power per
+// slot); empty slots shrink to a narrow column so the effects in use get the room.
 import { useMemo, useState } from 'react';
 import {
-  FIELD_ENABLED, FIELD_TYPE, FIELD_VERSION, SHIMMER_ATMOSPHERE_VERSION, SHIMMER_FREEZE_PARAM, isShimmer, STUDIO_CHANNELS, STUDIO_EQ_BANDS, STUDIO_RACKS, STUDIO_SLOTS, STUDIO_TYPES,
+  FIELD_ENABLED, FIELD_TYPE, FIELD_VERSION, SHIMMER_ATMOSPHERE_VERSION, SHIMMER_FREEZE_PARAM, isShimmer, STUDIO_EQ_BANDS, STUDIO_RACKS, STUDIO_SLOTS, STUDIO_TYPES,
   optionIndex, optionValue, slotControls, slotField, slotOptions, slotValueText, type StudioRack, type StudioSlot,
 } from '../../data/studio';
-import { REVERB_TYPES } from '../../data/constants';
 import { makeSpec, type ParamSpec } from '../../params/spec';
 import { useEngine, useParam } from '../../store/hooks';
 import { studioCommand, studioSet, useStudioValue } from '../../store/studio';
 import { KnobView, ParamKnob } from '../../ui/Knob';
-import { Btn, Panel, ParamSegmented, Row, Segmented, Select } from '../../ui/controls';
+import { Btn, Row, Segmented, Select } from '../../ui/controls';
 import { Link, useSearchParams } from 'react-router-dom';
 import { EqScreen } from '../../ui/EqScreen';
 import { FxEmblem } from '../../ui/FxEmblem';
 import { slotEqModel, type EqModel } from '../../ui/eqResponse';
+import { RackMixer } from './RackMixer';
 
-const SECTIONS = [...STUDIO_RACKS.map(r => `${r} RACK`), 'MODULE FX'];
+const SECTIONS = STUDIO_RACKS.map(r => `${r} RACK`);
 const SLOPES = [12, 24, 36, 48];
 
 const specs = {
@@ -161,19 +163,22 @@ function Slot({ rack, slot, s }: { rack: number; slot: number; s: StudioSlot }) 
     if (await studioCommand({ op: 'slot', rack, slot, field: FIELD_TYPE, value: type }) && type > 0)
       await studioCommand({ op: 'slot', rack, slot, field: FIELD_ENABLED, value: 1 });
   };
-  const move = (dir: number) => studioCommand({ op: 'swap', rack, slot, target: slot + dir });
+  const bypassed = s.type !== 0 && !s.enabled;
   return (
-    <section className={`rack-slot${s.type === 0 ? ' is-empty' : ''}${s.enabled ? ' is-on' : ''}`} data-fx={fxKey(s.type)}>
-      <header className="rack-slot__head">
+    <section id={`rack${rack}-slot${slot}`} className={`rack-slot${s.type === 0 ? ' is-empty' : ''}${s.enabled ? ' is-on' : ''}${bypassed ? ' is-section-off' : ''}`} data-fx={fxKey(s.type)}>
+      <header className="rack-slot__head section-keep">
         <button type="button" className={`led-switch${s.enabled ? ' is-on' : ''}`} disabled={s.type === 0} aria-pressed={s.enabled}
           aria-label={`Slot ${slot + 1} activo`} onClick={() => studioCommand({ op: 'slot', rack, slot, field: FIELD_ENABLED, value: s.enabled ? 0 : 1 })} />
         <span className="rack-slot__num">{slot + 1}</span>
         <FxEmblem type={s.type} />
-        <button type="button" className="icon-btn" aria-label={`Mover slot ${slot + 1} a la izquierda`} disabled={slot === 0} onClick={() => move(-1)}>◀</button>
-        <button type="button" className="icon-btn" aria-label={`Mover slot ${slot + 1} a la derecha`} disabled={slot === STUDIO_SLOTS - 1} onClick={() => move(1)}>▶</button>
       </header>
-      <Select label={`Efecto del slot ${slot + 1}`} value={s.type} className="rack-slot__type"
+      <Select label={`Efecto del slot ${slot + 1}`} value={s.type} className="rack-slot__type section-keep"
         options={STUDIO_TYPES.map((t, i) => ({ value: i, label: t }))} onChange={v => setType(Number(v))} />
+      {rack === 2 && s.type !== 0 && (
+        <div className="rack-slot__send" title="Cuánto del órgano entra a este efecto (el sonido directo sale siempre)">
+          <ParamKnob id={`studioSend2_0_${slot}`} label="ENVÍO" size="sm" />
+        </div>
+      )}
       {options.map(o => <SlotOptionSelect key={o.param} rack={rack} slot={slot} s={s} param={o.param} label={o.label} options={o.options} />)}
       <ShimmerControls rack={rack} slot={slot} s={s} />
       {s.type === 12 && <SlotEqScreen rack={rack} slot={slot} />}
@@ -188,24 +193,63 @@ function Slot({ rack, slot, s }: { rack: number; slot: number; s: StudioSlot }) 
   );
 }
 
-function Sends({ rack, cfg }: { rack: number; cfg: StudioRack }) {
+/** Moves slot `from` to position `to` with adjacent swaps (the engine swaps settings and sends). */
+async function moveSlot(rack: number, from: number, to: number): Promise<void> {
+  const dir = Math.sign(to - from);
+  for (let i = from; i !== to; i += dir) if (!await studioCommand({ op: 'swap', rack, slot: i, target: i + dir })) return;
+}
+const SLOT_DRAG_TYPE = 'application/x-live-stage-slot';
+
+/** CHAIN: the rack's signal order at a glance. Drag a slot to reorder (Alt + ← / → from the
+ *  keyboard), the LED bypasses it, a click jumps to its panel. */
+function RackChain({ rack, cfg }: { rack: number; cfg: StudioRack }) {
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const items: ({ eq: true } | { eq: false; slot: number })[] = [];
+  cfg.slots.forEach((_, i) => { if (i === cfg.eqPosition) items.push({ eq: true }); items.push({ eq: false, slot: i }); });
+  if (cfg.eqPosition >= STUDIO_SLOTS) items.push({ eq: true });
+  const focusSlot = (slot: number) => {
+    const el = document.getElementById(`rack${rack}-slot${slot}`);
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el?.querySelector<HTMLElement>('select')?.focus();
+  };
   return (
-    <section className="rack-sends">
-      <h3>SENDS · canal → slot</h3>
-      <table className="sends-table">
-        <thead><tr><th scope="col">CANAL</th>{Array.from({ length: STUDIO_SLOTS }, (_, i) => <th key={i} scope="col">{i + 1} · {STUDIO_TYPES[cfg.slots[i]?.type ?? 0]}</th>)}</tr></thead>
-        <tbody>
-          {STUDIO_CHANNELS[rack].map((channel, source) => (
-            <tr key={channel}>
-              <th scope="row">{channel}</th>
-              {Array.from({ length: STUDIO_SLOTS }, (_, slot) => (
-                <td key={slot}><ParamKnob id={`studioSend${rack}_${source}_${slot}`} label="SEND" size="sm" /></td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <ol className="rack-chain" aria-label="Cadena de efectos del rack (arrastra para reordenar)">
+      <li className="rack-chain__io" aria-hidden="true">IN</li>
+      {items.map(it => {
+        if (it.eq) return (
+          <li key="eq" className={`rack-chain__item rack-chain__item--eq${cfg.eqEnabled ? ' is-on' : ' is-off'}`} title="PARAMETRIC EQ del rack (su posición se elige en el panel EQ)">
+            <span className="rack-chain__name">EQ</span>
+          </li>
+        );
+        const { slot } = it;
+        const s = cfg.slots[slot];
+        const name = s.type === 0 ? 'VACÍO' : isShimmer(s) ? 'SHIMMER' : STUDIO_TYPES[s.type];
+        return (
+          <li key={slot} data-fx={fxKey(s.type)}
+            className={`rack-chain__item${s.type === 0 ? ' is-empty' : s.enabled ? ' is-on' : ' is-off'}${dragFrom === slot ? ' is-dragging' : ''}${over === slot && dragFrom !== slot ? ' is-over' : ''}`}
+            draggable onDragStart={e => { e.dataTransfer.setData(SLOT_DRAG_TYPE, String(slot)); e.dataTransfer.effectAllowed = 'move'; setDragFrom(slot); }}
+            onDragEnd={() => { setDragFrom(null); setOver(null); }}
+            onDragOver={e => { if (e.dataTransfer.types.includes(SLOT_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(slot); } }}
+            onDragLeave={() => setOver(o => (o === slot ? null : o))}
+            onDrop={e => { const from = Number(e.dataTransfer.getData(SLOT_DRAG_TYPE)); e.preventDefault(); setDragFrom(null); setOver(null); if (Number.isInteger(from) && from !== slot) void moveSlot(rack, from, slot); }}>
+            <button type="button" className={`led-switch${s.enabled ? ' is-on' : ''}`} disabled={s.type === 0} aria-pressed={s.enabled}
+              aria-label={`Slot ${slot + 1} activo`} onClick={() => studioCommand({ op: 'slot', rack, slot, field: FIELD_ENABLED, value: s.enabled ? 0 : 1 })} />
+            <button type="button" className="rack-chain__name" title={`Slot ${slot + 1}: ${name}. Arrastra para moverlo; Alt + ← / → también.`}
+              onClick={() => focusSlot(slot)}
+              onKeyDown={e => {
+                if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+                e.preventDefault();
+                const to = slot + (e.key === 'ArrowLeft' ? -1 : 1);
+                if (to >= 0 && to < STUDIO_SLOTS) void moveSlot(rack, slot, to);
+              }}>
+              <span className="rack-chain__num">{slot + 1}</span>{name}
+            </button>
+          </li>
+        );
+      })}
+      <li className="rack-chain__io" aria-hidden="true">OUT</li>
+    </ol>
   );
 }
 
@@ -215,68 +259,31 @@ export function RackView({ rack }: { rack: number }) {
   const cfg = racks?.[rack];
   const [view, setView] = useState(0);
   if (!cfg) return <div className="view-loading">Esperando al motor…</div>;
+  // v40: the ORGAN rack has one source: no mixer, every slot carries its own SEND knob.
+  const mixer = rack !== 2;
   return (
     <div className="rack">
       <Row className="rack__bar">
-        <Segmented label="Vista del rack" options={['EFFECTS', 'SENDS']} value={view} onChange={setView} />
+        {mixer && <Segmented label="Vista del rack" options={['EFECTOS', 'MEZCLADORA']} value={view} onChange={setView} />}
         <Btn small led active={routing} onClick={() => studioCommand({ op: 'mode', value: !routing })}
           title="Activa el enrutado por racks de estudio">STUDIO ROUTING</Btn>
       </Row>
-      {view === 0 ? (
+      {!mixer || view === 0 ? (
         <div className="rack__effects">
+          <RackChain rack={rack} cfg={cfg} />
           <RackEq rack={rack} cfg={cfg} />
-          <div className="rack__slots">{cfg.slots.map((s, i) => <Slot key={i} rack={rack} slot={i} s={s} />)}</div>
+          {/* Empty slots take a narrow column; the slots in use share the rest. */}
+          <div className="rack__slots" style={{ '--slot-cols': cfg.slots.map(s => (s.type === 0 ? 'minmax(120px, .45fr)' : 'minmax(0, 1fr)')).join(' ') } as React.CSSProperties}>
+            {cfg.slots.map((s, i) => <Slot key={i} rack={rack} slot={i} s={s} />)}
+          </div>
         </div>
-      ) : <Sends rack={rack} cfg={cfg} />}
+      ) : <RackMixer rack={rack} cfg={cfg} />}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- module FX
-// The legacy MASTER chain (chorus / delay / reverb / colour) was retired in Studio 7.3:
-// the MASTER RACK replaces it. Only the SYNTH and ORGAN bus chains remain (v36: processed).
-const MODULE_FX_GROUPS: [string, string, [string, string][]][] = [
-  ['CHORUS', 'ChorusOn', [['ChorusRate', 'RATE'], ['ChorusDepth', 'DEPTH'], ['ChorusMix', 'MIX']]],
-  ['PHASER', 'PhaserOn', [['PhaserRate', 'RATE'], ['PhaserDepth', 'DEPTH'], ['PhaserFeedback', 'FDBK'], ['PhaserMix', 'MIX']]],
-  ['FLANGER', 'FlangerOn', [['FlangerRate', 'RATE'], ['FlangerDepth', 'DEPTH'], ['FlangerFeedback', 'FDBK'], ['FlangerMix', 'MIX']]],
-  ['TREMOLO', 'TremoloOn', [['TremoloRate', 'RATE'], ['TremoloDepth', 'DEPTH']]],
-  ['DELAY', 'DelayOn', [['DelayTime', 'TIME'], ['DelayFeedback', 'FDBK'], ['DelayMix', 'MIX']]],
-  ['REVERB', 'ReverbOn', [['ReverbMix', 'MIX'], ['ReverbSize', 'SIZE']]],
-  ['DRIVE', 'DriveOn', [['DriveAmount', 'AMOUNT']]],
-  ['AUTO-PAN', 'AutoPanOn', [['AutoPanRate', 'RATE'], ['AutoPanDepth', 'DEPTH']]],
-];
-
-export function ModuleFx({ module }: { module: 'synth' | 'organ' }) {
-  const prefix = `${module}Fx`;
-  return (
-    <div className="fx-grid">
-      {MODULE_FX_GROUPS.map(([name, on, knobs]) => (
-        <Panel key={name} title={name} power={{ id: prefix + on, label: name }}>
-          {name === 'REVERB' && <ParamSegmented id={`${prefix}ReverbType`} label="Tipo de reverb" options={REVERB_TYPES} />}
-          <div className="knobs">{knobs.map(([field, label]) => <ParamKnob key={field} id={prefix + field} label={label} size="sm" />)}</div>
-        </Panel>
-      ))}
-      <Panel title="SENDS">
-        {module === 'synth'
-          ? Array.from({ length: 4 }, (_, l) => (
-            <div key={l} className="knobs"><span className="eq-band__name">LAYER {'ABCD'[l]}</span>
-              <ParamKnob id={`synthSend${l}Mod`} label="MOD" size="sm" /><ParamKnob id={`synthSend${l}Delay`} label="DELAY" size="sm" /><ParamKnob id={`synthSend${l}Reverb`} label="REVERB" size="sm" /></div>))
-          : <div className="knobs"><ParamKnob id="organSendMod" label="MOD" size="sm" /><ParamKnob id="organSendDelay" label="DELAY" size="sm" /><ParamKnob id="organSendReverb" label="REVERB" size="sm" /></div>}
-      </Panel>
-    </div>
-  );
-}
-
-function ModuleFxView() {
-  const [tab, setTab] = useState(0);
-  return (
-    <div className="module-fx">
-      <Segmented label="Cadena de efectos" options={['SYNTH BUS', 'ORGAN BUS']} value={tab} onChange={setTab} />
-      {tab === 0 ? <ModuleFx module="synth" /> : <ModuleFx module="organ" />}
-      <p className="hint">Los efectos globales están en MASTER RACK.</p>
-    </div>
-  );
-}
+// v39: the SYNTH / ORGAN send-effects page is gone: those effects now load into the module's
+// STUDIO RACK (core/LegacyModuleFxMigration.h), which has per-layer sends (CANAL → SLOT).
 
 const MODULE_ROUTES = ['/piano', '/synth', '/organ'];
 
@@ -295,7 +302,7 @@ export default function FxView() {
         <span className="subnav__title">{title}</span>
         {section < 3 && <Link className="btn btn--sm" to={`${MODULE_ROUTES[section]}?tab=fx`}>ABRIR EN {STUDIO_RACKS[section]} ↗</Link>}
       </nav>
-      {section < 4 ? <RackView key={section} rack={section} /> : <ModuleFxView />}
+      <RackView key={section} rack={section} />
     </div>
   );
 }

@@ -1,10 +1,9 @@
-// Roland D-50 patch banks (the user's own sysex dumps under roms/), translated on load
-// to LA32 layers: synthesized partials with the LA32 cutoff arithmetic, PCM partials
-// approximated by attack transients / LA32 sustain partials. Shown as a tab of the
-// synth library overlay.
+// Roland D-50 patch banks (the user's own sysex dumps under roms/). v38: each D-50 tone
+// loads as an editable MT-32 timbre on an LA · MT-32 layer (the same LA32 partials);
+// PCM partials are played as synth partials. Shown as a tab of the synth library overlay.
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
-import type { D50Bank } from '../../api/types';
+import type { D50Bank, Mt32Status } from '../../api/types';
 import { runAction } from '../../store/notify';
 import { Empty, Select } from '../../ui/controls';
 
@@ -14,6 +13,8 @@ export function D50List() {
   const [banks, setBanks] = useState<D50Bank[] | null>(bankCache);
   const [bankId, setBankId] = useState('');
   const [query, setQuery] = useState('');
+  const [mt32, setMt32] = useState<Mt32Status | null>(null);
+  useEffect(() => { api.mt32Status().then(setMt32).catch(() => {}); }, []);
   useEffect(() => { if (!bankCache) api.d50Banks().then(r => { bankCache = r.banks; setBanks(r.banks); }).catch(() => setBanks([])); }, []);
   useEffect(() => { if (!bankId && banks?.length) setBankId(banks[0].id); }, [banks, bankId]);
   const bank = banks?.find(b => b.id === bankId);
@@ -31,7 +32,8 @@ export function D50List() {
         <Select label="Banco D-50" value={bankId} options={banks.map(b => ({ value: b.id, label: b.name }))} onChange={setBankId} />
         <span className="browser__count">{list.length} / {bank?.patches.length ?? 0}</span>
       </div>
-      <p className="hint">Se traducen a capas LA32: los parciales sintéticos son fieles; los PCM se aproximan (la ROM de ondas del D-50 no está disponible).</p>
+      <p className="hint">Cada tono del patch se carga como un timbre editable de LA · MT-32 (EDITOR MT-32): los parciales sintéticos son fieles; los PCM se tocan como parciales sintéticos (la ROM de ondas del D-50 no está disponible).</p>
+      {mt32 && !mt32.loaded && <p className="hint mt32e__warn" role="alert">Sin ROMs del MT-32 los patches D-50 se cargan y se pueden editar, pero no suenan. {mt32.message}</p>}
       <ul className="browser__list">
         {list.map(p => (
           <li key={p.n}>

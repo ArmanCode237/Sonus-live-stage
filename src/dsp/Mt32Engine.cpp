@@ -4,6 +4,8 @@
 #include <mt32emu.h>
 
 #include <algorithm>
+#include <atomic>
+#include <iterator>
 #include <cmath>
 #include <filesystem>
 #include <mutex>
@@ -21,7 +23,85 @@ std::string describe(const MT32Emu::ROMInfo* info) {
     if (!info) return {};
     return std::string(info->description ? info->description : info->shortName ? info->shortName : "ROM");
 }
+
+// Timbre temporary area of Part 1: sysex 04 00 00h (7-bit), decoded 0x10000.
+constexpr uint32_t kTimbreTempSysex = 0x040000;
+constexpr uint32_t kTimbreTempDecoded = 0x10000;
+
+// Per-byte maxima of one partial (MT-32 MIDI implementation, TIMBRE PARTIAL).
+constexpr uint8_t kPartialMax[MT32_PARTIAL_BYTES] = {
+    96, 100, 16, 1, 3, 127, 100, 14,                         // WG
+    10, 100, 4, 100, 100, 100, 100, 100, 100, 100, 100, 100,  // pitch env (depth, velo, time kf, T1-4, L0-L3/sus, end)
+    100, 100, 100,                                           // pitch LFO
+    100, 30, 14, 127, 14, 100, 100, 4, 4, 100, 100, 100, 100, 100, 100, 100, 100, 100,  // TVF
+    100, 100, 127, 12, 127, 12, 4, 4, 100, 100, 100, 100, 100, 100, 100, 100, 100};    // TVA
+
+std::atomic<uint32_t> mt32RevisionCounter{1};
 } // namespace
+
+int mt32TimbreMax(int offset) {
+    if (offset < 0 || offset >= MT32_TIMBRE_BYTES) return 0;
+    if (offset < 10) return 127;                               // name
+    if (offset < 12) return 12;                                // structures 1-13
+    if (offset == 12) return 15;                               // partial mute
+    if (offset == 13) return 1;                                // env mode
+    return kPartialMax[(offset - MT32_TIMBRE_COMMON) % MT32_PARTIAL_BYTES];
+}
+
+void mt32ClampTimbre(Mt32Timbre& t) {
+    for (int i = 0; i < MT32_TIMBRE_BYTES; ++i) {
+        int v = std::min<int>(t[size_t(i)], mt32TimbreMax(i));
+        if (i < 10 && v < 32) v = 32;
+        t[size_t(i)] = uint8_t(v);
+    }
+}
+
+Mt32Timbre mt32InitTimbre() {
+    Mt32Timbre t{};
+    const char* name = "INIT SAW  ";
+    for (int i = 0; i < 10; ++i) t[size_t(i)] = uint8_t(name[i]);
+    t[10] = 0; t[11] = 0; t[12] = 1; t[13] = 0;               // S+S, only partial 1
+    static const uint8_t partial[MT32_PARTIAL_BYTES] = {
+        36, 50, 11, 1, 1, 0, 0, 7,                            // C4, fine 0, key follow 1, bender on, SAW
+        0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50,              // pitch env off
+        50, 0, 30,                                            // LFO (mod wheel vibrato)
+        70, 0, 11, 64, 7, 30, 30, 0, 0, 0, 30, 40, 40, 30, 100, 80, 60, 60,   // TVF
+        100, 50, 64, 12, 64, 12, 0, 0, 1, 30, 30, 30, 25, 100, 100, 100, 90}; // TVA
+    for (int p = 0; p < 4; ++p)
+        std::copy(std::begin(partial), std::end(partial), t.begin() + MT32_TIMBRE_COMMON + p * MT32_PARTIAL_BYTES);
+    return t;
+}
+
+std::string mt32TimbreName(const Mt32Timbre& t) {
+    std::string s;
+    for (int i = 0; i < 10; ++i) s += char(t[size_t(i)] >= 32 && t[size_t(i)] < 127 ? t[size_t(i)] : ' ');
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    return s;
+}
+
+std::string mt32TimbreToHex(const Mt32Timbre& t) {
+    static const char* digits = "0123456789abcdef";
+    std::string s;
+    s.reserve(MT32_TIMBRE_BYTES * 2);
+    for (uint8_t b : t) { s += digits[b >> 4]; s += digits[b & 15]; }
+    return s;
+}
+
+bool mt32TimbreFromHex(const std::string& hex, Mt32Timbre& t) {
+    if (hex.size() != size_t(MT32_TIMBRE_BYTES) * 2) return false;
+    auto nib = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+    Mt32Timbre out{};
+    for (int i = 0; i < MT32_TIMBRE_BYTES; ++i) {
+        const int hi = nib(hex[size_t(2 * i)]), lo = nib(hex[size_t(2 * i + 1)]);
+        if (hi < 0 || lo < 0) return false;
+        out[size_t(i)] = uint8_t(hi * 16 + lo);
+    }
+    mt32ClampTimbre(out);
+    t = out;
+    return true;
+}
+
+uint32_t nextMt32Revision() { return mt32RevisionCounter.fetch_add(1) + 1; }
 
 bool Mt32Roms::load(const std::vector<std::string>& folders) {
     std::lock_guard<std::mutex> lock(romMutex);
@@ -84,6 +164,19 @@ Mt32RomStatus Mt32Roms::status() {
     return romStatus;
 }
 
+bool Mt32Roms::readTimbre(int program, Mt32Timbre& out) {
+    std::lock_guard<std::mutex> lock(romMutex);
+    if (!controlRom || !pcmRom) return false;
+    MT32Emu::Synth probe;
+    if (!probe.open(*controlRom, *pcmRom)) return false;
+    // Program change on Part 1 (MIDI channel 2) loads the timbre into its temporary area.
+    probe.playMsgOnPart(0, 0xC, uint8_t(std::clamp(program, 0, 127)), 0);
+    probe.readMemory(kTimbreTempDecoded, MT32_TIMBRE_BYTES, out.data());
+    probe.close();
+    mt32ClampTimbre(out);
+    return true;
+}
+
 // ---------------------------------------------------------------- layer engine
 struct Mt32LayerEngine::Impl {
     MT32Emu::Synth synth;
@@ -122,6 +215,24 @@ void Mt32LayerEngine::setProgram(int program) {
     impl_->program = program;
     impl_->send(0xC0, uint8_t(program), 0);
 }
+void Mt32LayerEngine::setTimbre(int baseProgram, const Mt32Timbre& timbre) {
+    // Program change first (patch defaults: key shift, bender range, reverb switch), then
+    // the edited timbre as one Roland DT1 message to Part 1's timbre temporary area.
+    impl_->program = -1;
+    setProgram(baseProgram);
+    impl_->program = -1;                         // the next setProgram() reloads the ROM timbre
+    std::array<uint8_t, MT32_TIMBRE_BYTES + 10> msg{};
+    size_t n = 0;
+    msg[n++] = 0xF0; msg[n++] = 0x41; msg[n++] = 0x10; msg[n++] = 0x16; msg[n++] = 0x12;
+    const uint8_t addr[3] = {uint8_t((kTimbreTempSysex >> 16) & 0x7f), uint8_t((kTimbreTempSysex >> 8) & 0x7f), uint8_t(kTimbreTempSysex & 0x7f)};
+    unsigned sum = 0;
+    for (uint8_t a : addr) { msg[n++] = a; sum += a; }
+    for (uint8_t b : timbre) { msg[n++] = uint8_t(b & 0x7f); sum += b & 0x7f; }
+    msg[n++] = uint8_t((128 - (sum & 0x7f)) & 0x7f);
+    msg[n++] = 0xF7;
+    impl_->synth.playSysexNow(msg.data(), MT32Emu::Bit32u(n));
+}
+
 void Mt32LayerEngine::noteOn(int note, int velocity) {
     impl_->send(0x90, uint8_t(std::clamp(note, 0, 127)), uint8_t(std::clamp(velocity, 1, 127)));
 }

@@ -7,7 +7,7 @@ import type { ControlState, HardwareStatus, MapScope } from '../../api/types';
 import { notify, runAction } from '../../store/notify';
 import { ParamKnob } from '../../ui/Knob';
 import { THEMES, useTheme } from '../../store/theme';
-import { setUiPref, useUiPrefs, UI_SCALE_OPTIONS } from '../../store/uiPrefs';
+import { MOTIONS, setUiPref, useUiPrefs, UI_SCALE_OPTIONS } from '../../store/uiPrefs';
 import { UI_REF_H, UI_REF_W, useUiScaleInfo } from '../../store/uiZoom';
 import { useEngine } from '../../store/hooks';
 import { HttpAccess, OscDevice } from './NetworkSettings';
@@ -174,7 +174,7 @@ function StatusBarChoice() {
 
 /** Pantalla: escala de la consola. Preferencia local de este equipo; no toca sonidos ni programas. */
 function DisplayPanel() {
-  const { uiAutoFit, uiScale } = useUiPrefs();
+  const { uiAutoFit, uiScale, motion } = useUiPrefs();
   const scale = useUiScaleInfo();
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   return (
@@ -198,6 +198,14 @@ function DisplayPanel() {
           <span>ZOOM EFECTIVO <b>{Math.round(scale.zoom * 100)} %</b></span>
           <span>LIENZO <b>{scale.width}×{scale.height}</b></span>
           <span>MOTOR <b>{scale.native ? 'NATIVO' : 'CSS'}</b></span>
+        </div>
+        <div className="cfg-display__row">
+          <span className="live-safety__label">ANIMACIONES</span>
+          <Segmented label="Animaciones" options={MOTIONS.map(m => m.label)} value={MOTIONS.findIndex(m => m.id === motion)}
+            onChange={i => setUiPref('motion', MOTIONS[i].id)} />
+          <span className="hint">{motion === 'on' ? 'Medidores y pantallas a ~30 fps.'
+            : motion === 'reduced' ? 'Medidores a ~10 fps y sin transiciones: alivia equipos lentos.'
+            : 'Medidores apagados y sin transiciones: lo mínimo para la CPU.'}</span>
         </div>
         {scale.limited && <p className="hint hint--warn">La ventana es demasiado pequeña para ese tamaño: se usa el máximo que cabe sin superponer paneles.</p>}
         <p className="hint">Atajos: <kbd>{mod}</kbd> <kbd>+</kbd> / <kbd>{mod}</kbd> <kbd>−</kbd> cambian el tamaño y <kbd>{mod}</kbd> <kbd>0</kbd> lo restablece. Se guarda solo en este equipo.</p>

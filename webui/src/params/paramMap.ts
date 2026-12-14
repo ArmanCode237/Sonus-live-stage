@@ -42,6 +42,13 @@ const SAMPLE_FIELDS: Record<string, string> = {
 };
 const SAMPLE_BAND: Record<string, string> = { EqF: 'soundEqFreq', EqQ: 'soundEqQ', EqG: 'soundEqGain' };
 
+/** v38 layer fields (OSC B/C, mixer, FILTER 2, waveshaper, envelope shapes). */
+export const SYNTH_V38_KEYS: readonly string[] = [
+  'oscALevel', 'oscBModel', 'oscBOct', 'oscBSemi', 'oscBFine', 'oscBLevel', 'oscBP1', 'oscBP2', 'oscBP3', 'oscBTable', 'oscBSync', 'oscCModel', 'oscCOct', 'oscCSemi', 'oscCFine', 'oscCLevel', 'oscCP1', 'oscCP2', 'oscCP3', 'oscCTable', 'oscCSync', 'ringAB', 'fmCB', 'filter2On', 'filter2Type', 'filterRouting', 'cutoff2Hz', 'resonance2Q', 'filter2EnvAmt', 'filter2KeyTrack', 'shaperType', 'shaperDrive', 'ampEnvMode', 'ampAtkShape', 'ampDecShape', 'ampRelShape', 'filtEnvMode', 'filtAtkShape', 'filtDecShape', 'filtRelShape',
+  'uniPower', 'uniBlend', 'uniStack', 'uniFrameSpread',
+  'wtSpecType', 'wtSpecAmt', 'wtDistType', 'wtDistAmt', 'wtDistPhase',
+];
+
 const LAYER_FIELDS: Record<string, string> = {
   en: 'enabled', wave: 'waveType', vol: 'volume', pan: 'pan', oct: 'octave', semi: 'semitones', det: 'detuneCents',
   cut: 'cutoffHz', res: 'resonanceQ', atk: 'attackSec', dec: 'decaySec', sus: 'sustainLevel', rel: 'releaseSec',
@@ -60,13 +67,15 @@ const LAYER_FIELDS: Record<string, string> = {
   eqOn: 'eqEnabled', eqHp: 'eqHighPass', eqLp: 'eqLowPass', eqHpSlope: 'eqHighPassSlope', eqLpSlope: 'eqLowPassSlope',
   analog: 'analog', fm4Algo: 'fm4Algorithm', fm4Fb: 'fm4Feedback', fm4Vel: 'fm4VelMod', laMix: 'laMix', laRing: 'laRing',
   trType: 'transientType', trLevel: 'transientLevel', trDecay: 'transientDecay', trBright: 'transientTone',
+  // v38 voice (src/core/SynthV38Fields.h): the param suffix is the JSON key.
+  ...Object.fromEntries(SYNTH_V38_KEYS.map(k => [k, k])),
 };
 /** FM4 operator fields: L1_op2Ratio → synthLayers[0].opRatio[1]. */
 const OP_FIELDS: Record<string, string> = { Ratio: 'opRatio', Level: 'opLevel', Atk: 'opAttack', Dec: 'opDecay', Sus: 'opSustain' };
 const LFO_FIELDS: Record<string, string> = {
   lfoEnabled: 'enabled', lfoWave: 'waveType', lfoRate: 'rateHz', lfoDepth: 'depth', lfoPitch: 'destPitch',
   lfoCutoff: 'destCutoff', lfoVolume: 'destVolume', lfoPan: 'destPan',
-  lfoDelay: 'delaySec', lfoFade: 'fadeSec', lfoSync: 'keySync',
+  lfoDelay: 'delaySec', lfoFade: 'fadeSec', lfoSync: 'keySync', lfoDeform: 'deform', lfoUnipolar: 'unipolar', lfoStartPhase: 'startPhase', lfoRandStart: 'randomStart',
 };
 const INSERT_FIELDS: Record<string, string> = {
   on: 'enabled', rate: 'rateHz', depth: 'depth', mix: 'mix', feedback: 'feedback',

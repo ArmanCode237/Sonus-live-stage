@@ -112,6 +112,7 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
         } catch (...) {}
     }
     migrateSoundsV35();   // before slot 1 restores its Sound references
+    migrateFactoryBankV40();   // v40 factory bank: old factory numbers no longer apply
     retireOldShimmersV35();
 
     bootStep("Banco de programas leido: iniciando restauracion del slot 1");
@@ -265,6 +266,7 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
         if(!fs::exists(modern)&&fs::exists(legacy))fs::copy_file(legacy,modern,ec);
     }
 
+    loadUserWavetables();     // v37: before any program can select an imported table
     registerPageRoutes();
     registerLibraryRoutes();
     registerProgramRoutes();
@@ -598,6 +600,104 @@ void backupOnce(const fs::path& file){
     const fs::path backup=file.string()+".before-v35.bak";
     if(fs::is_regular_file(file,ec)&&!fs::exists(backup,ec))fs::copy_file(file,backup,ec);
 }
+}
+
+// v40: the factory bank was rebuilt from scratch (128 new presets). Everything the user keyed
+// by an old factory number is moved out of the way once, so nothing lands on a new preset:
+//  - edited factory slots (factory_overrides.json) become user presets "<name> (v38)";
+//  - favourites / hidden flags of old factory numbers are dropped (file backed up first);
+//  - tags, categories and usage of "synth:f:<id>" in browser_meta.json are dropped;
+//  - Programs and the session autosave that played a factory patch keep their sound (the
+//    params are stored in full) and now show its old name (presets/synth/factory_v38_names.json).
+// The new overrides file carries "bank": kFactoryBank, so this runs only once.
+void StageApp::migrateFactoryBankV40(){
+    std::error_code ec;
+    const fs::path overrides=factoryOverridesPath;
+    json current=json::object();
+    if(fs::is_regular_file(overrides,ec))try{std::ifstream in(overrides);current=json::parse(in);}catch(...){current=json::object();}
+    if(current.is_object()&&current.value("bank",std::string{})==kFactoryBank)return;
+    auto backup=[&](const fs::path& file){
+        const fs::path copy=file.string()+".before-v40.bak";
+        if(fs::is_regular_file(file,ec)&&!fs::exists(copy,ec))fs::copy_file(file,copy,ec);
+    };
+    // 1) Edited factory slots -> user presets.
+    if(current.is_object()&&current.contains("overrides")&&current["overrides"].is_object()&&!current["overrides"].empty()){
+        backup(overrides);
+        json presets=loadPresetsFile(synthPresetsPath);
+        if(!presets.is_array())presets=json::array();
+        auto taken=[&](const std::string& n){
+            return std::any_of(presets.begin(),presets.end(),[&](const json& item){return item.is_object()&&item.value("name",std::string{})==n;});
+        };
+        int moved=0;
+        for(auto it=current["overrides"].begin();it!=current["overrides"].end();++it){
+            if(!it.value().is_object()||!it.value().contains("params"))continue;
+            const std::string base=it.value().value("name",std::string("Preset ")+it.key())+" (v38)";
+            std::string name=base;
+            for(int n=2;taken(name);++n)name=base+" "+std::to_string(n);
+            presets.push_back({{"name",name},{"favorite",false},{"params",it.value()["params"]}});
+            ++moved;
+        }
+        if(moved>0){
+            backup(synthPresetsPath);
+            if(saveJsonAtomic(synthPresetsPath,presets))
+                std::cout<<"[FACTORY] v40: "<<moved<<" preset(s) de fabrica editados pasan a presets de usuario\n";
+            else std::cerr<<"[FACTORY] v40: no se pudieron guardar los presets de usuario\n";
+        }
+    }else if(fs::is_regular_file(overrides,ec))backup(overrides);
+    // 2) Browser metadata of the old factory numbers.
+    const fs::path metaFile=stageUserDataDir()/"browser_meta.json";
+    if(fs::is_regular_file(metaFile,ec))try{
+        std::ifstream in(metaFile);json meta=json::parse(in);in.close();
+        bool changed=false;
+        for(const char* group:{"items","usage"}){
+            if(!meta.contains(group)||!meta[group].is_object())continue;
+            json kept=json::object();
+            for(auto it=meta[group].begin();it!=meta[group].end();++it){
+                if(it.key().rfind("synth:f:",0)==0){changed=true;continue;}
+                kept[it.key()]=it.value();
+            }
+            meta[group]=kept;
+        }
+        if(changed){backup(metaFile);saveJsonAtomic(metaFile,meta);}
+    }catch(...){}
+    // 3) Programs / session: show the old name of the factory patch they play.
+    json names=json::object();
+    try{
+        std::ifstream in(fs::path(findUiDir()).parent_path()/"presets/synth/factory_v38_names.json");
+        const json doc=json::parse(in);
+        if(doc.is_object()&&doc.contains("names")&&doc["names"].is_object())names=doc["names"];
+    }catch(...){}
+    auto relabel=[&](json& prog)->bool{
+        if(!prog.is_object()||!prog.contains("params")||!prog["params"].is_object())return false;
+        const json& params=prog["params"];
+        if(!params.value("synthEnabled",false))return false;
+        if(!prog.contains("soundRefs")||!prog["soundRefs"].is_object())prog["soundRefs"]=json{{"piano",nullptr},{"synth",nullptr},{"organ",nullptr}};
+        auto& refs=prog["soundRefs"];
+        if(refs.contains("synthPreset")&&!refs["synthPreset"].is_null())return false;
+        const int id=params.value("synthPresetId",0);
+        const std::string key=std::to_string(id);
+        const std::string name=names.contains(key)&&names[key].is_string()?names[key].get<std::string>():"Patch "+key;
+        refs["synthPreset"]=json{{"name",name},{"kind","BANCO V38"}};
+        return true;
+    };
+    bool programsChanged=false;
+    if(userPrograms.is_array())for(auto& prog:userPrograms)programsChanged=relabel(prog)||programsChanged;
+    if(programsChanged){
+        backup(programsFilePath);
+        if(!saveJsonAtomic(programsFilePath,userPrograms))std::cerr<<"[FACTORY] v40: no se pudo actualizar programs.json\n";
+    }
+    for(const char* file:{"autosave.json","recovery.json"}){
+        const fs::path session=stageUserDataDir()/"session"/file;
+        if(!fs::is_regular_file(session,ec))continue;
+        try{
+            std::ifstream in(session);json saved=json::parse(in);in.close();
+            if(saved.is_object()&&saved.contains("program")&&relabel(saved["program"]))saveJsonAtomic(session,saved);
+        }catch(...){}
+    }
+    // 4) A fresh overrides file for the new bank (also the "done" marker).
+    fs::create_directories(overrides.parent_path(),ec);
+    if(!saveJsonAtomic(overrides,json{{"bank",kFactoryBank},{"overrides",json::object()},{"favorites",json::array()},{"hidden",json::array()}}))
+        std::cerr<<"[FACTORY] v40: no se pudo crear factory_overrides.json\n";
 }
 
 void StageApp::migrateSoundsV35(){

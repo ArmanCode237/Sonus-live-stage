@@ -17,6 +17,12 @@ export interface ParamSpec {
 }
 
 const UNIT_RULES: [RegExp, Unit][] = [
+  [/(Unipolar|RandStart)$/, 'bool'],                  // v38 LFO switches
+  [/_osc[BC](Oct|Table)$|_filterRouting$|Shape$/, 'int'], // v38 OSC B/C octave and table, filter routing, envelope shapes
+  [/_osc[BC]Fine$/, 'ct'],
+  [/_uniStack$/, 'int'],                              // v39 unison stack style
+  [/_uniPower$/, 'x'],                                // v39 detune power (-5..5)
+  [/_wt(Spec|Dist)Type$/, 'int'],                     // v39 wavetable spectral morph / distortion type
   [/_eq(Hp|Lp)Slope$/, 'int'],                       // v32.4 synth layer EQ slopes (12 / 24 / 48)
   [/MacroCutoff$/, 'x'],                              // global brightness: cutoff multiplier 0.1–2.0, not a frequency
   [/_velCut$/, '%'],                                  // velocity → cutoff amount 0–1, not a frequency

@@ -7,6 +7,7 @@
 //   POST /api/synth/dx7/delete {bank}               -> remove a user cartridge
 //   GET  /api/synth/mt32/status                     -> ROM status + the 128 timbre names
 //   POST /api/synth/mt32/load  {layer, program}     -> MT-32 timbre on a synth layer
+//   POST /api/synth/mt32/edit  {layer, set|hex|init|revert} -> v38 edited MT-32 timbre
 //   GET  /api/synth/d50/banks                       -> D-50 patch banks found under roms/
 //   POST /api/synth/d50/load   {bank, patch}        -> D-50 patch translated to LA32 layers
 //   GET  /api/synth/mod                             -> modulation matrix, sources, targets
@@ -182,6 +183,56 @@ void StageApp::registerDx7Routes() {
         res.set_content(json({{"ok", true}, {"layer", layer}, {"name", SonusDSP::dx7VoiceName(voices[size_t(index)])}}).dump(), "application/json");
     });
 
+    // v38 DX7 voice editor: edits the layer's VCED bytes (the msfa engine is untouched; the
+    // audio thread reloads the voice when dx7Revision changes). Body:
+    //   { "layer": 0-3, "set": { "<byte offset 0-155>": value, ... } }  and/or  { "hex": "<312 hex>" }
+    // Values are clamped to the DX7 range of each byte; the name (145-154) takes ASCII 32-126.
+    svr.Post("/api/synth/dx7/edit", [this](const httplib::Request& req, httplib::Response& res) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const int layer = body.is_object() ? body.value("layer", -1) : -1;
+        if (layer < 0 || layer >= SYNTH_LAYER_COUNT) {
+            res.status = 400; res.set_content(R"json({"ok":false,"error":"Se requiere layer (0-3)"})json", "application/json"); return;
+        }
+        auto maxOf = [](int off) -> int {
+            if (off < 126) {
+                static const int op[21] = {99,99,99,99, 99,99,99,99, 99,99,99, 3,3, 7, 3, 7, 99, 1, 31, 99, 14};
+                return op[off % 21];
+            }
+            if (off < 134) return 99;                 // pitch EG rates / levels
+            static const int g[11] = {31, 7, 1, 99, 99, 99, 99, 1, 5, 7, 48};   // 134-144
+            if (off <= 144) return g[off - 134];
+            if (off <= 154) return 126;              // name
+            return 63;                               // 155: operator on/off mask
+        };
+        SonusDSP::Dx7Voice voice;
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            voice = engine.multiSynth_.layers[size_t(layer)].cfg.dx7Voice;
+        }
+        if (body.contains("hex") && body["hex"].is_string() && !SonusDSP::dx7FromHex(body["hex"].get<std::string>(), voice)) {
+            res.status = 400; res.set_content(R"json({"ok":false,"error":"Voz DX7 (hex) no valida"})json", "application/json"); return;
+        }
+        if (body.contains("set") && body["set"].is_object())
+            for (const auto& [key, value] : body["set"].items()) {
+                const int off = std::atoi(key.c_str());
+                if (off < 0 || off >= SonusDSP::DX7_VOICE_BYTES || !value.is_number()) continue;
+                int v = std::clamp(int(std::lround(value.get<double>())), 0, maxOf(off));
+                if (off >= 145 && off <= 154) v = std::clamp(v, 32, 126);
+                voice[size_t(off)] = uint8_t(v);
+            }
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            SonusDSP::PatchChangeGuard hold(engine.multiSynth_);
+            auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            cfg.dx7Voice = voice;
+            cfg.dx7Revision = SonusDSP::nextDx7Revision();
+            if (cfg.synthesisType != 5) engine.applyParamById("L" + std::to_string(layer + 1) + "_synthType", 5.f, false);
+            moduleDirty[1].store(true);
+            paramRevCounter.fetch_add(1);
+        }
+        res.set_content(json({{"ok", true}, {"layer", layer}, {"hex", SonusDSP::dx7ToHex(voice)}, {"name", SonusDSP::dx7VoiceName(voice)}}).dump(), "application/json");
+    });
+
     svr.Post("/api/synth/dx7/import", [](const httplib::Request& req, httplib::Response& res) {
         const auto body = json::parse(req.body, nullptr, false);
         std::string name = body.is_object() ? body.value("name", std::string()) : std::string();
@@ -223,6 +274,7 @@ void StageApp::registerDx7Routes() {
             std::lock_guard<std::mutex> lock(dataMutex);
             const std::string prefix = "L" + std::to_string(layer + 1) + "_";
             engine.multiSynth_.layers[size_t(layer)].cfg.mt32Program = program;
+            engine.multiSynth_.layers[size_t(layer)].cfg.mt32Custom = false;      // ROM timbre
             engine.applyParamById(prefix + "synthType", 6.f, false);
             engine.applyParamById(prefix + "en", 1.f, false);
             engine.applyParamById("synthEnabled", 1.f, false);
@@ -234,6 +286,57 @@ void StageApp::registerDx7Routes() {
             {"name", program < int(st.sounds.size()) ? st.sounds[size_t(program)] : std::string()}}).dump(), "application/json");
     });
 
+    // v38 MT-32 timbre editor. Body: { "layer": 0-3, "set": { "<offset 0-245>": value },
+    // "hex": "<492 hex>", "init": "rom" | "saw", "revert": true }. Without a custom timbre
+    // the edit starts from the ROM timbre of the layer's program (INIT SAW without ROMs).
+    svr.Post("/api/synth/mt32/edit", [this](const httplib::Request& req, httplib::Response& res) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const int layer = body.is_object() ? body.value("layer", -1) : -1;
+        if (layer < 0 || layer >= SYNTH_LAYER_COUNT) {
+            res.status = 400; res.set_content(R"json({"ok":false,"error":"Se requiere layer (0-3)"})json", "application/json"); return;
+        }
+        SonusDSP::Mt32Timbre timbre;
+        bool custom = false;
+        int program = 0;
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            const auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            timbre = cfg.mt32Timbre; custom = cfg.mt32Custom; program = cfg.mt32Program;
+        }
+        const bool revert = body.value("revert", false);
+        const std::string init = body.value("init", std::string());
+        if (!revert) {
+            if (init == "saw") timbre = SonusDSP::mt32InitTimbre();
+            else if (init == "rom" || !custom) {
+                if (!SonusDSP::Mt32Roms::readTimbre(program, timbre)) timbre = SonusDSP::mt32InitTimbre();
+            }
+            if (body.contains("hex") && body["hex"].is_string() && !SonusDSP::mt32TimbreFromHex(body["hex"].get<std::string>(), timbre)) {
+                res.status = 400; res.set_content(R"json({"ok":false,"error":"Timbre MT-32 (hex) no valido"})json", "application/json"); return;
+            }
+            if (body.contains("set") && body["set"].is_object())
+                for (const auto& [key, value] : body["set"].items()) {
+                    const int off = std::atoi(key.c_str());
+                    if (off < 0 || off >= SonusDSP::MT32_TIMBRE_BYTES || !value.is_number()) continue;
+                    timbre[size_t(off)] = uint8_t(std::clamp(int(std::lround(value.get<double>())), 0, 127));
+                }
+            SonusDSP::mt32ClampTimbre(timbre);
+        }
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            SonusDSP::PatchChangeGuard hold(engine.multiSynth_);
+            auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            cfg.mt32Custom = !revert;
+            if (!revert) cfg.mt32Timbre = timbre;
+            cfg.mt32Revision = SonusDSP::nextMt32Revision();
+            if (cfg.synthesisType != 6) engine.applyParamById("L" + std::to_string(layer + 1) + "_synthType", 6.f, false);
+            moduleDirty[1].store(true);
+            paramRevCounter.fetch_add(1);
+        }
+        const auto st = SonusDSP::Mt32Roms::status();
+        res.set_content(json({{"ok", true}, {"layer", layer}, {"custom", !revert}, {"hex", SonusDSP::mt32TimbreToHex(timbre)},
+            {"name", SonusDSP::mt32TimbreName(timbre)}, {"romsLoaded", st.loaded}}).dump(), "application/json");
+    });
+
     auto modJson = [this]() {
         json list = json::array();
         for (const auto& c : engine.multiSynth_.getModMatrix())
@@ -242,7 +345,7 @@ void StageApp::registerDx7Routes() {
         for (int s = 0; s < SonusDSP::MOD_SOURCE_COUNT; ++s)
             sources.push_back({{"id", s}, {"name", SonusDSP::modSourceName(s)}, {"voice", SonusDSP::modSourceIsVoice(s)}, {"bipolar", SonusDSP::modSourceIsBipolar(s)}});
         json targets = json::array();
-        for (const auto& t : SonusDSP::modTargets()) targets.push_back({{"suffix", t.suffix}, {"voice", t.voice != SonusDSP::MVT_NONE}});
+        for (const auto& t : SonusDSP::modTargets()) targets.push_back({{"suffix", t.suffix}, {"voice", t.voice != SonusDSP::MVT_NONE || t.vfield >= 0}});
         return json({{"ok", true}, {"connections", list}, {"sources", sources}, {"targets", targets}, {"max", SonusDSP::MOD_MAX_CONNECTIONS}});
     };
     svr.Get("/api/synth/mod", [modJson](const httplib::Request&, httplib::Response& res) {
@@ -280,6 +383,8 @@ void StageApp::registerDx7Routes() {
             std::lock_guard<std::mutex> lock(dataMutex);
             const json config = body.contains("config") && body["config"].is_object() ? body["config"] : json::object();
             engine.applySynthLayerJson(size_t(layer), config);
+            // v38 INIT CAPA: the layer's own LFO (LFO A for layer A…) is reset with it.
+            if (body.value("init", false) && layer < SYNTH_NUM_LFOS) engine.multiSynth_.lfos[size_t(layer)] = SynthLFO{};
             moduleDirty[1].store(true);
             paramRevCounter.fetch_add(1);
         }

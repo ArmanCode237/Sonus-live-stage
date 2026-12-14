@@ -180,6 +180,7 @@ void StagePianoEngine::retireBankFromAudio(std::shared_ptr<const PianoInstrument
 }
 
 void StagePianoEngine::collectRetiredInstruments(){
+    multiSynth_.maintainEngines();   // v39: MT-32 emulators only for LA · MT-32 layers that are on
     {
         std::lock_guard<std::mutex> lock(studioSlotBuildMutex_);
         collectStudioRetiredLocked();
@@ -258,6 +259,10 @@ void StagePianoEngine::applySynthParams(const SynthPresetParams& p) {
         dst.destPan = src.destPan;
         dst.destPhase = src.destPhase;
         dst.keySync = src.keySync;
+        dst.deform = src.deform;
+        dst.unipolar = src.unipolar;
+        dst.startPhase = src.startPhase;
+        dst.randomStart = src.randomStart;
     }
     for (int i = 0; i < SYNTH_NUM_ENVS; ++i) {
         const auto& src = p.synthEnvelopes[i];
@@ -877,6 +882,10 @@ SynthPresetParams StagePianoEngine::getCurrentParams() const {
         dst.destPan = src.destPan;
         dst.destPhase = src.destPhase;
         dst.keySync = src.keySync;
+        dst.deform = src.deform;
+        dst.unipolar = src.unipolar;
+        dst.startPhase = src.startPhase;
+        dst.randomStart = src.randomStart;
     }
     for (int i = 0; i < SYNTH_NUM_ENVS; ++i) {
         const auto& src = multiSynth_.envelopes[i];

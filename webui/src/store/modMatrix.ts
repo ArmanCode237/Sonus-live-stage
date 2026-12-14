@@ -3,6 +3,7 @@
 // Mirrors src/modules/SynthModMatrix.h.
 import { useSyncExternalStore } from 'react';
 import { api } from '../api/client';
+import { engine } from './engine';
 import { useEngine } from './hooks';
 import { notify, runAction } from './notify';
 
@@ -25,6 +26,8 @@ export const MOD_SOURCES = [
   { id: 13, name: 'MACRO 2', voice: false, bipolar: false, color: '#ff6a6a' },
   { id: 14, name: 'MACRO 3', voice: false, bipolar: false, color: '#ff6a6a' },
   { id: 15, name: 'MACRO 4', voice: false, bipolar: false, color: '#ff6a6a' },
+  { id: 16, name: 'VOICE LFO', voice: true, bipolar: true, color: '#d58cff' },
+  { id: 17, name: 'VOICE RAND', voice: true, bipolar: true, color: '#ffe36e' },
 ] as const;
 export const MOD_CURVES = ['LIN', 'EXP', 'LOG', 'S'];
 export const MOD_MAX = 32;
@@ -37,15 +40,32 @@ export const MOD_TARGETS: Record<string, string> = {
   noise: 'NOISE', osc2: 'OSC2', osc2Det: 'OSC2 DET', fmIndex: 'FM INDEX', fmRatio: 'FM RATIO', wtMorph: 'WT MORPH',
   uniDet: 'UNI DETUNE', uniSprd: 'UNI SPREAD', laMix: 'LA MIX', laRing: 'RING', analog: 'ANALOG', portamento: 'GLIDE',
   wheelVibrato: 'VIBRATO', seqGate: 'SEQ GATE',
+  oscALevel: 'OSC A LEVEL', oscBLevel: 'OSC B LEVEL', oscBP1: 'OSC B P1', oscBP2: 'OSC B P2', oscBP3: 'OSC B P3', oscBFine: 'OSC B FINE',
+  oscCLevel: 'OSC C LEVEL', oscCP1: 'OSC C P1', oscCP2: 'OSC C P2', oscCP3: 'OSC C P3', oscCFine: 'OSC C FINE',
+  ringAB: 'RING A×B', fmCB: 'FM C→B', cutoff2Hz: 'CUTOFF 2', resonance2Q: 'RESO 2', filter2EnvAmt: 'FILT2 ENV', shaperDrive: 'SHAPER',
+  wtSpecAmt: 'SPECTRAL', wtDistAmt: 'DISTORT',
   ...Object.fromEntries([0, 1, 2, 3, 4, 5].flatMap(u => ['mix', 'rate', 'depth', 'feedback'].map(f => [`fx${u}_${f}`, `FX${u + 1} ${f.toUpperCase()}`]))),
 };
-const VOICE_TARGETS = new Set(['cut', 'vol', 'pan', 'semi']);
+/** Targets that per-voice sources reach (src/modules/SynthModMatrix.h: voice targets + v39 voice fields). */
+const VOICE_TARGETS = new Set([
+  'cut', 'vol', 'pan', 'semi',
+  'res', 'filtEnv', 'cutoff2Hz', 'resonance2Q', 'filter2EnvAmt', 'drive', 'shaperDrive', 'hpf', 'wtMorph', 'pw', 'osc2',
+  'oscALevel', 'oscBLevel', 'oscCLevel', 'ringAB', 'fmCB', 'oscBP1', 'oscBP2', 'oscBP3', 'oscCP1', 'oscCP2', 'oscCP3', 'det',
+  'atk', 'dec', 'sus', 'rel', 'fAtk', 'fDec', 'fSus', 'fRel', 'wtSpecAmt', 'wtDistAmt',
+]);
+
+/** Engines whose voices are rendered by our own code (SUSTRACTIVA 0, WAVETABLE 2): the only
+ *  ones per-voice sources reach. DX7 (5) and MT-32 (6) run their own voices. */
+const engineOf = (layer: number) => Math.round(engine.value(`L${layer + 1}_synthType`) ?? 0);
+const hasOwnVoices = (type: number) => type !== 5 && type !== 6;
 
 /** {layer, suffix, voice} when the parameter can be modulated. */
-export function modTarget(id: string): { layer: number; suffix: string; voice: boolean } | null {
+export function modTarget(id: string): { layer: number; suffix: string; voice: boolean; engineType: number } | null {
   const m = /^L([1-4])_(.+)$/.exec(id);
   if (!m || !(m[2] in MOD_TARGETS)) return null;
-  return { layer: +m[1] - 1, suffix: m[2], voice: VOICE_TARGETS.has(m[2]) };
+  const layer = +m[1] - 1;
+  const engineType = engineOf(layer);
+  return { layer, suffix: m[2], voice: VOICE_TARGETS.has(m[2]) && hasOwnVoices(engineType), engineType };
 }
 export const modTargetLabel = (id: string) => {
   const t = modTarget(id);
@@ -67,7 +87,13 @@ export async function connectMod(list: ModConnection[], source: number, target: 
   const t = modTarget(target);
   const src = modSource(source);
   if (!t) { notify('Este control no se puede modular', 'error'); return; }
-  if (src.voice && !t.voice) { notify(`${src.name} es por voz: solo modula CUTOFF, LEVEL, PAN o PITCH`, 'error'); return; }
+  if (src.voice && !t.voice) {
+    const why = t.engineType === 5 ? 'en DX7 la velocidad y las envolventes las gestionan sus operadores'
+      : t.engineType === 6 ? 'en MT-32 la velocidad y las envolventes las gestiona el propio timbre'
+      : 'este control es de toda la capa';
+    notify(`${src.name} es por voz: ${why} (usa una fuente global)`, 'error');
+    return;
+  }
   if (list.some(c => c.source === source && c.target === target)) { notify('Esa conexión ya existe'); return; }
   if (list.length >= MOD_MAX) { notify(`Máximo ${MOD_MAX} conexiones`, 'error'); return; }
   await saveModConnections([...list, { source, target, amount: .25, bipolar: src.bipolar, curve: 0 }], `${src.name} → ${modTargetLabel(target)}`);

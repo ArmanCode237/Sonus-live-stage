@@ -3,6 +3,7 @@
 // Values come from the engine's live frames (modulePeaks / sourcePeaks, linear peak).
 import { useRef } from 'react';
 import { useEngine } from '../store/hooks';
+import { useUiPrefs } from '../store/uiPrefs';
 
 const FLOOR = -48, CEIL = 6;
 const toDb = (v: number) => 20 * Math.log10(Math.max(v, 1e-6));
@@ -19,31 +20,34 @@ function useHold(value: number) {
   return { peak: h.peak, clip: now - h.clipAt < 2000 };
 }
 
-export function LevelMeter({ value, label, compact = false, title }: { value: number; label?: string; compact?: boolean; title?: string }) {
-  const v = Number.isFinite(value) ? value : 0;
+export function LevelMeter({ value, label, compact = false, title, vertical = false }: { value: number; label?: string; compact?: boolean; title?: string; vertical?: boolean }) {
+  // v40 ANIMACIONES OFF: the meters stay dark (the live frames are throttled too).
+  const off = useUiPrefs().motion === 'off';
+  const v = !off && Number.isFinite(value) ? value : 0;
   const { peak, clip } = useHold(v);
   const db = toDb(v), peakDb = toDb(peak);
   const silent = peakDb <= FLOOR;
   return (
-    <div className={`level-meter${compact ? ' level-meter--compact' : ''}${clip ? ' is-clip' : ''}`} role="meter"
+    <div className={`level-meter${compact ? ' level-meter--compact' : ''}${vertical ? ' level-meter--vertical' : ''}${clip ? ' is-clip' : ''}${off ? ' is-off' : ''}`} role="meter"
       aria-valuemin={FLOOR} aria-valuemax={CEIL} aria-valuenow={Math.round(Math.max(FLOOR, db))}
       aria-label={`${label ?? 'Nivel'}: ${silent ? 'silencio' : `${peakDb.toFixed(1)} dBFS`}`} title={title ?? 'Pico de salida en dBFS (referencia visual)'}>
       {label && <span className="level-meter__label">{label}</span>}
       <span className="level-meter__track">
-        <span className="level-meter__fill" style={{ clipPath: `inset(0 ${(1 - toPos(db)) * 100}% 0 0)` }} />
-        {!silent && <span className="level-meter__hold" style={{ left: `${toPos(peakDb) * 100}%` }} />}
+        {/* v40: vertical meters (mixer strips) fill upwards. */}
+        <span className="level-meter__fill" style={{ clipPath: vertical ? `inset(${(1 - toPos(db)) * 100}% 0 0 0)` : `inset(0 ${(1 - toPos(db)) * 100}% 0 0)` }} />
+        {!silent && <span className="level-meter__hold" style={vertical ? { bottom: `${toPos(peakDb) * 100}%` } : { left: `${toPos(peakDb) * 100}%` }} />}
         {!compact && TICKS.map(t => <span key={t} className={`level-meter__tick${t === 0 ? ' is-zero' : ''}`} style={{ left: `${toPos(t) * 100}%` }} />)}
       </span>
-      {!compact && <output className="level-meter__value">{silent ? '−∞' : peakDb.toFixed(1)}</output>}
+      {!compact && <output className="level-meter__value">{off ? 'OFF' : silent ? '−∞' : peakDb.toFixed(1)}</output>}
       {!compact && <span className="level-meter__clip" aria-hidden="true">CLIP</span>}
     </div>
   );
 }
 
 /** Output of a module (after its Studio Rack, before the master). */
-export function ModuleMeter({ module }: { module: 0 | 1 | 2 }) {
+export function ModuleMeter({ module, compact = false }: { module: 0 | 1 | 2; compact?: boolean }) {
   const v = useEngine(s => s?.modulePeaks?.[module] ?? 0);
-  return <LevelMeter value={v} label="OUT" title="Salida del módulo (después de su FX RACK, antes del master) · pico en dBFS" />;
+  return <LevelMeter value={v} label="OUT" compact={compact} title="Salida del módulo (después de su FX RACK, antes del master) · pico en dBFS" />;
 }
 
 /** One sound source: piano layer 0-4, synth layer 5-8, organ 9. */

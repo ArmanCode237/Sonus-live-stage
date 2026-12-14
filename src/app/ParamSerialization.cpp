@@ -19,7 +19,7 @@ json serializeParams(const SynthPresetParams& p) {
         synthLayersArr.push_back({
             {"enabled", c.enabled},
             {"waveType", c.waveType},{"synthesisType",c.synthesisType},
-            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"mt32Program",c.mt32Program},
+            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"mt32Program",c.mt32Program},{"mt32Timbre",c.synthesisType==6&&c.mt32Custom?mt32TimbreToHex(c.mt32Timbre):std::string()},{"mt32Name",c.mt32Custom?mt32TimbreName(c.mt32Timbre):std::string()},
             {"fmIndex",c.fmIndex},{"fmRatio",c.fmRatio},{"wavetableMorph",c.wavetableMorph},
             {"wheelMode",c.wheelMode},{"wheelCutoffOctaves",c.wheelCutoffOctaves},{"wheelAmpDb",c.wheelAmpDb},{"wheelVibratoCents",c.wheelVibratoCents},{"wheelVibratoRateHz",c.wheelVibratoRateHz},{"wheelWtMorph",c.wheelWtMorph},
             {"voiceMode",c.voiceMode},{"portamento",c.portamento},{"portamentoEnabled",c.portamentoEnabled},{"glideMode",c.glideMode},{"slide",c.slide},
@@ -69,7 +69,8 @@ json serializeParams(const SynthPresetParams& p) {
             {"delaySec", l.delaySec}, {"fadeSec", l.fadeSec},
             {"destPitch", l.destPitch}, {"destCutoff", l.destCutoff},
             {"destVolume", l.destVolume}, {"destPan", l.destPan},
-            {"destPhase", l.destPhase}, {"keySync", l.keySync}
+            {"destPhase", l.destPhase}, {"keySync", l.keySync},
+            {"deform", l.deform}, {"unipolar", l.unipolar}, {"startPhase", l.startPhase}, {"randomStart", l.randomStart}
         });
     }
     json synthEnvArr = json::array();
@@ -568,6 +569,11 @@ SynthPresetParams deserializeParams(const json& j, const SynthPresetParams& fall
             if(lp.contains("dx7Voice") && lp["dx7Voice"].is_string() && dx7FromHex(lp["dx7Voice"].get<std::string>(),c.dx7Voice))
                 c.dx7Revision=nextDx7Revision();
             c.mt32Program=std::clamp(lp.value("mt32Program",c.mt32Program),0,127);
+            if(lp.contains("mt32Timbre")||lp.contains("mt32Program")){
+                const std::string th=lp.value("mt32Timbre",std::string());
+                c.mt32Custom=!th.empty()&&mt32TimbreFromHex(th,c.mt32Timbre);
+                c.mt32Revision=nextMt32Revision();
+            }
             c.fmIndex=lp.value("fmIndex",c.fmIndex);c.fmRatio=lp.value("fmRatio",c.fmRatio);
             c.wavetableMorph=lp.value("wavetableMorph",c.wavetableMorph);
             // Legacy patches with custom CC1 routes retain their original routing.
@@ -624,7 +630,7 @@ SynthPresetParams deserializeParams(const json& j, const SynthPresetParams& fall
             c.decaySec       = lp.value("decaySec", c.decaySec);
             c.sustainLevel   = lp.value("sustainLevel", c.sustainLevel);
             c.releaseSec     = lp.value("releaseSec", c.releaseSec);
-            c.unisonVoices   = lp.value("unisonVoices", c.unisonVoices);
+            c.unisonVoices   = std::clamp(lp.value("unisonVoices", c.unisonVoices), 1, SYNTH_MAX_UNISON_COPIES);
             c.unisonDetune   = lp.value("unisonDetune", c.unisonDetune);
             c.unisonSpread   = lp.value("unisonSpread", c.unisonSpread);
             c.phaseOffset    = lp.value("phaseOffset", c.phaseOffset);
@@ -673,6 +679,10 @@ SynthPresetParams deserializeParams(const json& j, const SynthPresetParams& fall
             l.destPan = v.value("destPan", l.destPan);
             l.destPhase = v.value("destPhase", l.destPhase);
             l.keySync = v.value("keySync", l.keySync);
+            l.deform = std::clamp(v.value("deform", l.deform), -1.f, 1.f);
+            l.unipolar = v.value("unipolar", l.unipolar);
+            l.startPhase = std::clamp(v.value("startPhase", l.startPhase), 0.f, 1.f);
+            l.randomStart = v.value("randomStart", l.randomStart);
         }
         // Program bank's old scalar fields remain available for backward compatibility.
         const auto& l = p.synthLfos[0];
@@ -727,5 +737,8 @@ SynthPresetParams deserializeParams(const json& j, const SynthPresetParams& fall
         }
     }
 
+    // v39: legacy send effects stored in this JSON move into the module racks.
+    if (j.contains("synthFx")) migrateLegacyModuleFx(p, 1);
+    if (j.contains("organFx")) migrateLegacyModuleFx(p, 2);
     return p;
 }

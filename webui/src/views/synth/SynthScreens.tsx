@@ -1,18 +1,23 @@
 // OLED displays of the synth editor (visual only): oscillator waveform, filter
 // response and LFO shape. They read the layer parameters and redraw as knobs move.
-import { useMemo } from 'react';
-import { SYNTH_FILTER_TYPES, SYNTH_LFO_WAVES, SYNTH_SYNTHESIS_TYPES, SYNTH_WAVES, SYNTH_WAVETABLES } from '../../data/constants';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../api/client';
+import type { WavetablePreview, WavetablePreviewQuery } from '../../api/types';
+import { SYNTH_FILTER_TYPES, SYNTH_LFO_WAVES, SYNTH_SYNTHESIS_TYPES, SYNTH_WAVES } from '../../data/constants';
+import { useWavetables } from '../../store/wavetables';
 import { useParam } from '../../store/hooks';
 
 const W = 200, H = 64;
 const pv = (id: string, fallback: number) => useParam(id).value ?? fallback;   // eslint-disable-line react-hooks/rules-of-hooks
 
-function Screen({ title, info, children, className = '' }: { title: string; info?: string; children: React.ReactNode; className?: string }) {
+function Screen({ title, info, message, children, className = '', controls, axis = true, onPointerDown, hint }: { title: string; info?: string; message?: string; children: React.ReactNode; className?: string; controls?: React.ReactNode; axis?: boolean; onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void; hint?: string }) {
   return (
-    <div className={`synth-screen ${className}`}>
-      <div className="synth-screen__bar"><span>{title}</span>{info && <span>{info}</span>}</div>
+    <div className={`synth-screen ${className}`} onPointerDown={onPointerDown} title={hint}>
+      {controls}
+      <div className="synth-screen__bar"><span>{title}</span>{info && <span title={info}>{info}</span>}</div>
+      {message && <div className="synth-screen__message">{message}</div>}
       <svg className="synth-screen__svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <line className="synth-screen__axis" x1={0} x2={W} y1={H / 2} y2={H / 2} />
+        {axis && <line className="synth-screen__axis" x1={0} x2={W} y1={H / 2} y2={H / 2} />}
         {children}
       </svg>
     </div>
@@ -33,36 +38,115 @@ function waveSample(type: number, p: number, pw: number): number {
   }
 }
 
-/** Tables whose shape is known exactly (engine generateDefaultWavetables): sine, triangle,
- *  square, saw, pulse 25 / 12 %. Other tables are shown by name, not with an invented shape. */
-function tableSample(idx: number, p: number): number | undefined {
-  switch (idx) {
-    case 0: return Math.sin(2 * Math.PI * p);
-    case 1: return waveSample(2, p, .5);
-    case 2: case 47: return frac(p) < .5 ? 1 : -1;
-    case 3: return 2 * frac(p) - 1;
-    case 36: return frac(p) < .25 ? 1 : -1;
-    case 37: return frac(p) < .125 ? 1 : -1;
-    default: return undefined;
-  }
+/** v39: what the WAVETABLE oscillator plays, from the engine (spectral morph and phase
+ *  distortion applied). Results are cached by query; requests are debounced while a knob
+ *  moves and the last answer stays on screen until the new one arrives (no flicker). */
+const previewCache = new Map<string, WavetablePreview>();
+function usePreview(q: WavetablePreviewQuery | null): WavetablePreview | undefined {
+  const r2 = (v: number | undefined) => (v ?? 0).toFixed(2);
+  const key = q ? `${q.index}:${r2(q.position)}:${q.spec ?? 0}:${r2(q.specAmt)}:${q.dist ?? 0}:${r2(q.distAmt)}:${r2(q.distPhase)}:${q.stack ?? 0}` : '';
+  const last = useRef<WavetablePreview | undefined>(undefined);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!q || previewCache.has(key)) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      api.synthWavetablePreview(q)
+        .then(r => {
+          if (!r.ok || !r.points.length) return;
+          if (previewCache.size > 240) previewCache.delete(previewCache.keys().next().value as string);
+          previewCache.set(key, r);
+          if (live) bump(n => n + 1);
+        })
+        .catch(() => { /* engine offline: the name stays on screen */ });
+    }, 90);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!q) return undefined;
+  const hit = previewCache.get(key);
+  if (hit) last.current = hit;
+  return hit ?? last.current;
+}
+const tableAt = (pts: number[], p: number) => {
+  const x = frac(p) * pts.length, i = Math.floor(x), w = x - i;
+  return pts[i % pts.length] * (1 - w) + pts[(i + 1) % pts.length] * w;
+};
+
+/** OSC screen views of a table: the cycle, every frame in perspective, the harmonics. */
+const WAVE_VIEWS = ['2D', '3D', 'ESPECTRO'] as const;
+let lastWaveView = 0;   // kept across layers and remounts
+
+/** 3D: the table's cycles back to front (first frame in front), the current one lit. */
+function stackPaths(stack: number[][], current: number[], position: number) {
+  let peak = 1e-3;
+  for (const c of stack) for (const v of c) peak = Math.max(peak, Math.abs(v));
+  for (const v of current) peak = Math.max(peak, Math.abs(v));
+  const n = stack.length;
+  const at = (d: number) => ({ x: 8 + d * 44, y: H - 15 - d * 30 });
+  const cyc = (pts: number[], d: number, steps: number) => {
+    const o = at(d);
+    let path = '';
+    for (let i = 0; i <= steps; i++) {
+      const v = tableAt(pts, i / steps) / peak;
+      path += `${i ? 'L' : 'M'}${(o.x + (i / steps) * 142).toFixed(1)} ${(o.y - v * 11).toFixed(1)}`;
+    }
+    return path;
+  };
+  const back = [] as { d: string; o: number }[];
+  for (let j = n - 1; j >= 0; j--) { const d = n > 1 ? j / (n - 1) : 0; back.push({ d: cyc(stack[j], d, 64), o: .18 + .4 * (1 - d) }); }
+  return { back, front: cyc(current, Math.min(1, Math.max(0, position)), 128) };
+}
+
+/** ESPECTRO: harmonics 1..64 in dB (0 dB = the loudest one, floor -60 dB). */
+function spectrumPath(h: number[]) {
+  const max = Math.max(1e-6, ...h), bw = W / h.length;
+  let d = '';
+  h.forEach((a, k) => {
+    const db = a > 0 ? Math.max(-60, 20 * Math.log10(a / max)) : -60;
+    const top = 14 + (1 - (db + 60) / 60) * (H - 16);
+    if (top < H - 1) d += `M${(k * bw + .4).toFixed(1)} ${H}V${top.toFixed(1)}H${((k + 1) * bw - .4).toFixed(1)}V${H}Z`;
+  });
+  return d;
 }
 
 /** Two cycles of what the layer's oscillator actually plays (v37: the same rules as the
- *  engine / oscUsage.ts — the mixer is drawn only on waveforms that read it). */
+ *  engine / oscUsage.ts — the mixer is drawn only on waveforms that read it). v39: a table
+ *  can also be seen in 3D (all its frames) or as a spectrum. */
 export function WaveScreen({ L }: { L: string }) {
   const type = Math.round(pv(`${L}synthType`, 0));
   const wave = Math.round(pv(`${L}wave`, 0));
   const saw = pv(`${L}saw`, 1), pulse = pv(`${L}pulse`, 0), sub = pv(`${L}sub`, 0), noise = pv(`${L}noise`, 0), pw = pv(`${L}pw`, .5);
   const osc2 = pv(`${L}osc2`, 0), semi = pv(`${L}osc2Semi`, 0);
   const osc2Wave = Math.round(pv(`${L}osc2Wave`, 0));
-  const fmRatio = pv(`${L}fmRatio`, 1), fmIndex = pv(`${L}fmIndex`, 1);
   const table = Math.round(pv(`${L}wtIdx`, 0)), morph = pv(`${L}wtMorph`, 0);
-  const usesTable = type === 2 || type === 4 || (type === 0 && wave === 6);
-  const tableNext = (table + 1) % SYNTH_WAVETABLES.length;
-  const tableKnown = tableSample(table, 0) !== undefined && (type === 0 || morph < .01 || tableSample(tableNext, 0) !== undefined);
+  const spec = Math.round(pv(`${L}wtSpecType`, 0)), specAmt = pv(`${L}wtSpecAmt`, .5);
+  const dist = Math.round(pv(`${L}wtDistType`, 0)), distAmt = pv(`${L}wtDistAmt`, .5), distPhase = pv(`${L}wtDistPhase`, 0);
+  const usesTable = type === 2 || (type === 0 && wave === 6);
+  const tables = useWavetables();
+  const frames = tables[table]?.frames ?? 1;
+  const morphParam = useParam(`${L}wtMorph`);
+  // v39: drag the screen up / down to move POSICIÓN (like Vital's wavetable display).
+  const dragPosition = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const el = e.currentTarget, startY = e.clientY, start = morphParam.value ?? 0;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => morphParam.set(Math.min(1, Math.max(0, start + (startY - ev.clientY) / (ev.shiftKey ? 600 : 150))));
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  };
+  const [view, setViewState] = useState(lastWaveView);
+  const setView = (v: number) => { lastWaveView = v; setViewState(v); };
+  const shown = usesTable ? view : 0;
+  // SUSTRACTIVA's wavetable wave reads frame 0 of a single-frame table (no morph to the next).
+  const position = type === 2 || frames > 1 ? morph : 0;
+  const fx = type === 2;
+  const preview = usePreview(usesTable ? {
+    index: table, position, spec: fx ? spec : 0, specAmt, dist: fx ? dist : 0, distAmt, distPhase, stack: shown === 1 ? 24 : 0,
+  } : null);
+  const pts = preview?.points;
   const path = useMemo(() => {
-    if (type === 3 || type === 5 || type === 6) return '';             // FM4 / DX7 / MT-32: name only
-    if (usesTable && !tableKnown) return '';                            // complex table: its name
+    if (type === 5 || type === 6) return '';                           // DX7 / MT-32: name only
+    if (usesTable && !pts) return '';                                  // table not loaded yet: its name
     const ratio = Math.pow(2, semi / 12);
     const mixer = type === 0 && (wave === 8 || wave === 9 || wave === 31);
     const ys: number[] = [];
@@ -70,12 +154,7 @@ export function WaveScreen({ L }: { L: string }) {
     for (let i = 0; i <= 160; i++) {
       const p = i / 80;                                                   // two cycles
       let y: number;
-      if (type === 1) y = Math.sin(2 * Math.PI * p + fmIndex * Math.sin(2 * Math.PI * p * fmRatio));
-      else if (usesTable && type !== 4) {
-        const a = tableSample(table, p) ?? 0;
-        y = type === 2 ? a * (1 - morph) + (tableSample(tableNext, p) ?? 0) * morph : a;   // WAVETABLE morphs to the next table
-      }
-      else if (type === 4 || type === 7) y = (2 * frac(p) - 1) * saw + (frac(p) < pw ? 1 : -1) * pulse;
+      if (usesTable) y = pts ? tableAt(pts, p) : 0;
       else if (mixer) {
         y = saw * (2 * frac(p) - 1) + (wave === 31 ? 0 : pulse * (frac(p) < pw ? 1 : -1))
           + sub * (wave === 31 ? 2 * frac(p / 2) - 1 : (frac(p / 2) < .5 ? 1 : -1)) + noise * Math.sin(p * 91.7) * Math.cos(p * 37.3)
@@ -84,12 +163,31 @@ export function WaveScreen({ L }: { L: string }) {
       ys.push(y); peak = Math.max(peak, Math.abs(y));
     }
     return ys.map((y, i) => `${i ? 'L' : 'M'}${(i / 160) * W} ${H / 2 - (y / peak) * (H / 2 - 6)}`).join('');
-  }, [type, wave, saw, pulse, sub, noise, pw, osc2, semi, osc2Wave, fmRatio, fmIndex, table, tableNext, morph, usesTable, tableKnown]);
-  const info = usesTable ? `${type === 0 ? 'WT' : SYNTH_SYNTHESIS_TYPES[type]} · ${SYNTH_WAVETABLES[table] ?? ''}`
+  }, [type, wave, saw, pulse, sub, noise, pw, osc2, semi, osc2Wave, usesTable, pts]);
+  const stack3d = useMemo(() => (shown === 1 && preview?.stack?.length && pts ? stackPaths(preview.stack, pts, frames > 1 || type === 2 ? position : 0) : null),
+    [shown, preview, pts, position, frames, type]);
+  const bars = useMemo(() => (shown === 2 && preview?.harmonics?.length ? spectrumPath(preview.harmonics) : ''), [shown, preview]);
+  const info = usesTable ? `${type === 0 ? 'WT · ' : ''}${tables[table]?.name ?? ''}${frames > 1 || type === 2 ? ` · ${Math.round(morph * 100)}%` : ''}`
     : type === 0 ? SYNTH_WAVES[wave] : SYNTH_SYNTHESIS_TYPES[type];
+  const draggable = type === 2;
+  const title = shown === 1 ? 'OSC · 3D' : shown === 2 ? 'OSC · ARMÓNICOS' : 'OSC';
+  const ready = shown === 0 ? !!path : shown === 1 ? !!stack3d : !!bars;
   return (
-    <Screen title="OSC" info={info} className="synth-screen--wave">
-      {path ? <path className="synth-screen__line" d={path} /> : <text className="synth-screen__text" x={W / 2} y={H / 2 + 5} textAnchor="middle">{info}</text>}
+    <Screen title={title} info={info} message={ready ? undefined : info} className={`synth-screen--wave${usesTable ? ' has-views' : ''}${draggable ? ' is-draggable' : ''}`} axis={shown === 0}
+      onPointerDown={draggable ? dragPosition : undefined} hint={draggable ? 'Arrastra en vertical para mover la POSICIÓN (Mayús: ajuste fino)' : undefined}
+      controls={usesTable ? (
+        <div className="synth-screen__views" role="group" aria-label="Vista de la wavetable">
+          {WAVE_VIEWS.map((v, i) => (
+            <button key={v} type="button" className={i === shown ? 'is-on' : ''} aria-pressed={i === shown} onClick={() => setView(i)}
+              title={['Un ciclo, como suena (morph y distorsión incluidos)', 'Todos los fotogramas de la tabla; el actual iluminado', 'Armónicos 1–64 del ciclo actual (dB)'][i]}>{v}</button>
+          ))}
+        </div>) : undefined}>
+      {shown === 0 && path && <path className="synth-screen__line" d={path} />}
+      {stack3d && <>
+        {stack3d.back.map((c, i) => <path key={i} className="synth-screen__frame" d={c.d} style={{ opacity: c.o }} />)}
+        <path className="synth-screen__line" d={stack3d.front} />
+      </>}
+      {bars && <path className="synth-screen__bars" d={bars} />}
     </Screen>
   );
 }

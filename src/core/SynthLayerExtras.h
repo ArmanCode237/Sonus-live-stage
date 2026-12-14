@@ -3,6 +3,7 @@
 // JSON path: programs/Sounds (ParamSerialization) and module presets (WorkstationHost).
 // Missing keys keep the value already in the config, so older files load unchanged.
 #include "StageTypes.h"
+#include "SynthV38Fields.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 
@@ -24,6 +25,9 @@ inline void synthLayerExtrasToJson(const SynthLayerConfig& c, nlohmann::json& ou
     out["transientLevel"] = c.transientLevel;
     out["transientDecay"] = c.transientDecay;
     out["transientTone"] = c.transientTone;
+    for (const auto& d : synthV38Fields()) {
+        if (d.f) out[d.key] = c.*(d.f); else out[d.key] = c.*(d.i);
+    }
 }
 
 inline void synthLayerExtrasFromJson(const nlohmann::json& in, SynthLayerConfig& c) {
@@ -49,6 +53,10 @@ inline void synthLayerExtrasFromJson(const nlohmann::json& in, SynthLayerConfig&
     c.transientLevel = std::clamp(in.value("transientLevel", c.transientLevel), 0.f, 1.f);
     c.transientDecay = std::clamp(in.value("transientDecay", c.transientDecay), .005f, 4.f);
     c.transientTone = std::clamp(in.value("transientTone", c.transientTone), 0.f, 1.f);
+    for (const auto& d : synthV38Fields())
+        if (in.contains(d.key) && in[d.key].is_number()) synthV38Set(c, d, in[d.key].get<float>());
+    // Patches from the removed engines (FM 2-OP, FM4, LA HYBRID, LA32) load on the kept ones.
+    synthMigrateLegacyEngine(c);
 }
 
 } // namespace SonusDSP

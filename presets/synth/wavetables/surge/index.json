@@ -1,0 +1,142 @@
+[
+ {
+  "file": "Sine To Sawtooth.wt",
+  "name": "Surge · Sine To Sawtooth",
+  "category": "Basic"
+ },
+ {
+  "file": "Sine To Square.wt",
+  "name": "Surge · Sine To Square",
+  "category": "Basic"
+ },
+ {
+  "file": "Tri-Saw.wt",
+  "name": "Surge · Tri-Saw",
+  "category": "Basic"
+ },
+ {
+  "file": "Formants.wt",
+  "name": "Surge · Formants",
+  "category": "Generated"
+ },
+ {
+  "file": "Several Formants.wt",
+  "name": "Surge · Several Formants",
+  "category": "Generated"
+ },
+ {
+  "file": "PWM.wt",
+  "name": "Surge · PWM",
+  "category": "Generated"
+ },
+ {
+  "file": "Saw Sync.wt",
+  "name": "Surge · Saw Sync",
+  "category": "Generated"
+ },
+ {
+  "file": "Sawtooth Reso.wt",
+  "name": "Surge · Sawtooth Reso",
+  "category": "Generated"
+ },
+ {
+  "file": "Sine PD HQ.wt",
+  "name": "Surge · Sine PD HQ",
+  "category": "Generated"
+ },
+ {
+  "file": "Sine FM 2x HQ.wt",
+  "name": "Surge · Sine FM 2x HQ",
+  "category": "Generated"
+ },
+ {
+  "file": "Sweepy.wt",
+  "name": "Surge · Sweepy",
+  "category": "Generated"
+ },
+ {
+  "file": "Multi Bandpass Sweep.wt",
+  "name": "Surge · Multi Bandpass Sweep",
+  "category": "Generated"
+ },
+ {
+  "file": "Saw CS-80.wt",
+  "name": "Surge · Saw CS-80",
+  "category": "Generated"
+ },
+ {
+  "file": "Primes.wt",
+  "name": "Surge · Primes",
+  "category": "Generated"
+ },
+ {
+  "file": "Pulse Synced 50%.wt",
+  "name": "Surge · Pulse Synced 50%",
+  "category": "Generated"
+ },
+ {
+  "file": "Phasey 1.wt",
+  "name": "Surge · Phasey 1",
+  "category": "Generated"
+ },
+ {
+  "file": "Cello.wt",
+  "name": "Surge · Cello",
+  "category": "Sampled"
+ },
+ {
+  "file": "Choir Formant.wt",
+  "name": "Surge · Choir Formant",
+  "category": "Sampled"
+ },
+ {
+  "file": "Vocal O Formant 1.wt",
+  "name": "Surge · Vocal O Formant 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Digi Organ 2.wt",
+  "name": "Surge · Digi Organ 2",
+  "category": "Sampled"
+ },
+ {
+  "file": "Guitar Electric 1.wt",
+  "name": "Surge · Guitar Electric 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Mallets 1.wt",
+  "name": "Surge · Mallets 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Piano 1.wt",
+  "name": "Surge · Piano 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Music Box 1.wt",
+  "name": "Surge · Music Box 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Koto 1.wt",
+  "name": "Surge · Koto 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Pizz 1.wt",
+  "name": "Surge · Pizz 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "Vocal Choir 1.wt",
+  "name": "Surge · Vocal Choir 1",
+  "category": "Sampled"
+ },
+ {
+  "file": "New Bell.wt",
+  "name": "Surge · New Bell",
+  "category": "Sampled"
+ }
+]

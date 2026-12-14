@@ -10,15 +10,16 @@ export const SYNTH_WAVE_GROUPS: readonly { name: string; waves: readonly number[
   { name: 'ADITIVAS', waves: [15, 18, 23, 22, 13, 26] },
 ];
 
+/** One line per engine id (v38: 0, 2, 5 and 6 are the engines; the rest were removed). */
 export const SYNTH_ENGINE_HINTS: readonly string[] = [
-  'Osciladores analógicos y digitales → filtro → amplificador',
-  'Portadora y moduladora senoidales: RATIO e INDEX',
-  'Tablas de onda con MORPH entre una tabla y la siguiente',
-  'Cuatro operadores senoidales con algoritmo y feedback',
-  'Parcial de wavetable + parcial DCO (estilo D-50)',
-  'Voz DX7 completa (motor msfa): 6 operadores con sus envolventes',
-  'Emulación MT-32 (Munt): timbres de la ROM del usuario',
-  'Generador LA32 (MT-32 / D-50): el cutoff da forma a la onda',
+  'OSC A analógico/digital + OSC B·C (modelos Surge) → FILTRO 1/2 → SHAPER → amplificador',
+  '',
+  'Tablas de onda (fábrica, Surge o Vital): MORPH o POSICIÓN recorre la tabla · OSC B·C, FILTRO 2',
+  '',
+  '',
+  'Voz DX7 completa (motor msfa): 6 operadores, editable',
+  'Emulación MT-32 (Munt): timbres LA de la ROM del usuario, editables',
+  '',
 ];
 
 export interface OscUsage {
@@ -29,11 +30,10 @@ export interface OscUsage {
   /** OSC 2: level knob (with its role), tuning (SEMI / DETUNE), waveform buttons. */
   osc2Level: boolean; osc2Tune: boolean; osc2Wave: boolean;
   osc2Role?: string;
-  fm: boolean;          // FM INDEX / FM RATIO (FM 2-OP engine)
   wtTable: boolean;     // wavetable select
   wtMorph: boolean;     // WT MORPH
-  la: boolean;          // LA HYBRID partial mix
-  laRing: boolean;      // RING (LA HYBRID, LA32)
+  /** The selected table has several frames (imported Vital table): MORPH scans them. */
+  wtPosition: boolean;
   drive: boolean;       // DRIVE before the filter
   filter: boolean;      // the layer filter and envelopes are in the signal path
   filterType: boolean;  // LP12 / HP12 / … buttons apply
@@ -47,11 +47,12 @@ const OSC2_LEVEL_ROLE: Record<number, string> = {
 };
 const OSC2_TUNE_WAVES = new Set([7, 9, 10, 12, 31, 32]);
 
-export function oscUsage(type: number, wave: number): OscUsage {
+export function oscUsage(type: number, wave: number, tableFrames = 1): OscUsage {
+  const multi = tableFrames > 1;
   const none = { saw: false, pulse: false, sub: false, noise: false };
   const base: OscUsage = {
     mix: none, pw: false, pwm: false, osc2Level: false, osc2Tune: false, osc2Wave: false,
-    fm: false, wtTable: false, wtMorph: false, la: false, laRing: false,
+    wtTable: false, wtMorph: false, wtPosition: false,
     drive: true, filter: true, filterType: true, ownVoice: false,
   };
   switch (type) {
@@ -64,17 +65,11 @@ export function oscUsage(type: number, wave: number): OscUsage {
         pw: pulse, pwm: pulse && wave !== 35,
         osc2Level: wave in OSC2_LEVEL_ROLE, osc2Role: OSC2_LEVEL_ROLE[wave],
         osc2Tune: OSC2_TUNE_WAVES.has(wave), osc2Wave: wave === 9 || wave === 31,
-        wtTable: wave === 6,
+        wtTable: wave === 6, wtMorph: wave === 6 && multi, wtPosition: wave === 6 && multi,
       };
     }
-    case 1: return { ...base, fm: true };
-    case 2: return { ...base, wtTable: true, wtMorph: true };
-    case 3: return base;                                         // FM4: its own operator panel
-    case 4: return { ...base, mix: { saw: true, pulse: true, sub: false, noise: false }, pw: true, pwm: true,
-      wtTable: true, wtMorph: true, la: true, laRing: true };
+    case 2: return { ...base, wtTable: true, wtMorph: true, wtPosition: multi };
     case 5: case 6: return { ...base, drive: false, filter: false, filterType: false, ownVoice: true };
-    case 7: return { ...base, mix: { saw: true, pulse: true, sub: false, noise: false }, pw: true, pwm: true,
-      osc2Level: true, osc2Role: 'PARCIAL 2', osc2Tune: true, osc2Wave: true, laRing: true, filterType: false };
     default: return base;
   }
 }

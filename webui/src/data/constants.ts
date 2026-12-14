@@ -10,14 +10,69 @@ export const SYNTH_WAVES: readonly string[] = [
 ];
 /** Waveforms offered as quick buttons; the rest live in the full list. */
 export const SYNTH_QUICK_WAVES: readonly number[] = [0, 1, 2, 3, 4, 6, 10];
-export const SYNTH_FILTER_TYPES: readonly string[] = ['LP12', 'HP12', 'BP12', 'NOTCH', 'LP24 LADDER', 'LP24 OTA'];
-export const SYNTH_OSC2_WAVES: readonly string[] = ['SAW', 'PULSE', 'TRI'];
-export const SYNTH_LFO_WAVES: readonly string[] = ['SINE', 'TRI', 'SAW', 'SQUARE', 'S&H', 'RANDOM'];
-export const SYNTH_SYNTHESIS_TYPES: readonly string[] = ['SUBTRACTIVE', 'FM 2-OP', 'WAVETABLE', 'FM4', 'LA HYBRID', 'DX7', 'MT-32', 'LA32'];
-/** FM4 algorithms (engine order). "4>3" means OP4 modulates OP3; carriers are listed after the colon. */
-export const FM4_ALGORITHMS: readonly string[] = [
-  '1 · 4>3>2>1', '2 · (3+4)>2>1', '3 · 4>3>1 + 2>1', '4 · 2>1 + 4>3', '5 · 4>(1,2,3)', '6 · 4>3>2 + 1', '7 · 4>3 + 1 + 2', '8 · ADDITIVE',
+/** v38: 0-5 historical, 6-14 added from the Surge study (engine order). */
+export const SYNTH_FILTER_TYPES: readonly string[] = ['LP12', 'HP12', 'BP12', 'NOTCH', 'LP24 LADDER', 'LP24 OTA',
+  'LP24', 'HP24', 'BP24', 'K35 LP', 'K35 HP', 'DIODE', 'COMB +', 'COMB −', 'VOWEL'];
+/** Filter types in picker groups (indices into SYNTH_FILTER_TYPES). */
+export const SYNTH_FILTER_GROUPS: readonly { name: string; types: readonly number[] }[] = [
+  { name: 'PASA BAJOS', types: [0, 6, 4, 5, 9, 11] },
+  { name: 'PASA ALTOS · BANDA', types: [1, 7, 10, 2, 8, 3] },
+  { name: 'EFECTO', types: [12, 13, 14] },
 ];
+export const SYNTH_FILTER_ROUTINGS: readonly string[] = ['SERIE', 'PARALELO'];
+/** v39 unison STACK styles (pitch of each pair of copies, centre outwards). */
+export const SYNTH_UNISON_STACKS: readonly string[] = ['NORMAL', 'CENTRO -1 OCT', 'CENTRO -2 OCT', 'OCTAVA', '2 OCTAVAS', 'QUINTA', '2 QUINTAS', 'ACORDE MAYOR', 'ACORDE MENOR', 'ARMÓNICOS', 'ARM. IMPARES'];
+/** v39 WAVETABLE spectral morphs (SynthWtSpectral.h, after Vital) and their effect. */
+export const SYNTH_WT_SPECTRAL: readonly string[] = ['OFF', 'VOCODE', 'FORM SCALE', 'HARM SCALE', 'INHARM SCALE', 'SMEAR', 'RANDOM AMP', 'LOW PASS', 'HIGH PASS', 'PHASE DISP', 'SHEPARD', 'SKEW'];
+export const SYNTH_WT_SPECTRAL_HINTS: readonly string[] = [
+  'Sin morph espectral: la tabla suena tal cual.',
+  'Desplaza los formantes sin cambiar la afinación (centro = sin cambio).',
+  'Desplaza los formantes con más recorrido (centro = sin cambio).',
+  'Separa o junta los armónicos: más brillante y metálico (centro = sin cambio).',
+  'Estira los armónicos de forma no armónica: campanas (centro = sin cambio).',
+  'Difumina cada armónico hacia el anterior.',
+  'Cambia el nivel de cada armónico al azar; AMOUNT recorre 16 combinaciones.',
+  'Filtro espectral perfecto: corta los armónicos por encima de AMOUNT.',
+  'Filtro espectral perfecto: corta los armónicos por debajo de AMOUNT.',
+  'Gira la fase de cada armónico: hueco, tipo «láser» (centro = sin cambio).',
+  'Funde el ciclo con su octava superior (ilusión de subida infinita).',
+  'Cada banda lee otro fotograma de la tabla (solo tablas de varios fotogramas).',
+];
+/** v39 WAVETABLE phase distortions. */
+export const SYNTH_WT_DISTORT: readonly string[] = ['OFF', 'SYNC', 'FORMANT', 'QUANTIZE', 'BEND', 'SQUEEZE', 'PULSE'];
+export const SYNTH_WT_DISTORT_HINTS: readonly string[] = [
+  'Sin distorsión de fase.',
+  'Lee el ciclo más rápido y lo reinicia, como un hard sync (centro = sin cambio).',
+  'Sync con ventana: desplaza los formantes sin el chasquido del reinicio.',
+  'Cuantiza la fase: escalones de bitcrusher dentro del ciclo.',
+  'Curva la fase: acelera una mitad del ciclo y frena la otra (centro = sin cambio).',
+  'Comprime el ciclo hacia el centro o los extremos (centro = sin cambio).',
+  'Lee el ciclo en una parte del periodo y deja el resto en silencio.',
+];
+export const SYNTH_SHAPERS: readonly string[] = ['OFF', 'SOFT', 'HARD', 'ASYM', 'SINE', 'FOLD', 'DIGITAL', 'FUZZ', 'RECT'];
+export const SYNTH_ENV_MODES: readonly string[] = ['ANALOG', 'DIGITAL'];
+export const SYNTH_ENV_SHAPES: readonly string[] = ['RÁPIDA', 'LINEAL', 'LENTA'];
+/** v38 OSC B / OSC C models (engine order) and the meaning of P1-P3 per model ('' = unused). */
+export const SYNTH_OSC_MODELS: readonly string[] = ['OFF', 'CLASSIC', 'SINE', 'WAVETABLE', 'FM', 'STRING', 'NOISE', 'SUPER'];
+export const SYNTH_OSC_MODEL_PARAMS: readonly (readonly [string, string, string])[] = [
+  ['', '', ''],
+  ['SHAPE', 'WIDTH', 'SUB'],
+  ['FORMA', 'FEEDBACK', 'FOLD'],
+  ['POSICIÓN', 'FORMANT', 'SATURA'],
+  ['RATIO', 'INDEX', 'FEEDBACK'],
+  ['DECAY', 'TONE', 'EXCITER'],
+  ['CORREL', 'TONE', ''],
+  ['DETUNE', 'MIX', ''],
+];
+export const SYNTH_SINE_SHAPES: readonly string[] = ['SINE', 'HALF', 'ABS', 'PULSE', 'SQUARE', 'TRI', '+OCT', 'BELL'];
+export const SYNTH_OSC2_WAVES: readonly string[] = ['SAW', 'PULSE', 'TRI'];
+export const SYNTH_LFO_WAVES: readonly string[] = ['SINE', 'TRI', 'SAW', 'SQUARE', 'S&H', 'RANDOM', 'RAMP ↓', 'ENV'];
+/** Engine names by id. v38 keeps four engines (ids 0, 2, 5, 6); 1, 3, 4 and 7 were removed
+ *  and old patches migrate to them on load. */
+export const SYNTH_SYNTHESIS_TYPES: readonly string[] = ['SUBTRACTIVE', 'FM 2-OP', 'WAVETABLE', 'FM4', 'LA HYBRID', 'DX7', 'MT-32', 'LA32'];
+export const SYNTH_ENGINE_IDS: readonly number[] = [0, 2, 5, 6];
+export const SYNTH_ENGINE_LABELS: readonly string[] = ['SUSTRACTIVA', 'WAVETABLE', 'FM · DX7', 'LA · MT-32'];
+
 export const SYNTH_TRANSIENTS: readonly string[] = ['BREATH', 'MALLET', 'PLUCK', 'CHIFF', 'CLICK', 'GLASS', 'BOW', 'SPIT FM'];
 export const SYNTH_VOICE_MODES: readonly string[] = ['POLY', 'MONO', 'LEGATO'];
 export const SYNTH_GLIDE_MODES: readonly string[] = ['TIME', 'RATE'];

@@ -14,7 +14,7 @@ function RailChip({ id, sub, short }: { id: number; sub?: string; short?: string
   const s = modSource(id);
   return (
     <span className={`mod-chip mod-rail__chip${s.voice ? ' mod-chip--voice' : ''}`} draggable style={{ ['--chip' as string]: s.color }}
-      title={`${s.name}${sub ? ` (${sub})` : ''}: arrástralo a un knob${s.voice ? ' (por voz: CUTOFF, LEVEL, PAN, PITCH)' : ''}`}
+      title={`${s.name}${sub ? ` (${sub})` : ''}: arrástralo a un knob${s.voice ? ' (por voz: filtro, osciladores, mezcla, envolventes, nivel, pan, pitch)' : ''}`}
       onDragStart={e => { e.dataTransfer.setData(MOD_DRAG_TYPE, String(s.id)); e.dataTransfer.effectAllowed = 'link'; setModDragging(s.id); }}
       onDragEnd={() => setModDragging(null)}>
       <span className="mod-chip__dot" aria-hidden="true" /><span className="mod-rail__name">{short ?? s.name}</span>
@@ -56,6 +56,8 @@ export function ModRail({ layer }: { layer: number }) {
       {[0, 1, 2, 11].map(id => <RailChip key={id} id={id} />)}
       <div className="mod-rail__title">POR VOZ</div>
       {[3, 4, 5, 6].map(id => <RailChip key={id} id={id} />)}
+      <RailChip id={16} sub={`LFO ${'ABCD'[layer]} por nota`} />
+      <RailChip id={17} sub="uno por nota" />
       <div className="mod-rail__live">
         <LiveMeter label="PB" value={bend > 1.5 ? (bend - 8192) / 8192 : bend} bipolar />
         <LiveMeter label="MW" value={wheel > 1.5 ? wheel / 127 : wheel} />
@@ -65,9 +67,9 @@ export function ModRail({ layer }: { layer: number }) {
   );
 }
 
-function LfoAutoOn({ source }: { source: number }) {
-  // An LFO used as a source must run: show its switch next to the row.
-  const lfo = source >= 7 && source <= 10 ? source - 6 : 0;
+function LfoAutoOn({ source, layer }: { source: number; layer: number }) {
+  // An LFO used as a source must run: show its switch next to the row. VOICE LFO is the layer's own LFO.
+  const lfo = source >= 7 && source <= 10 ? source - 6 : source === 16 ? layer + 1 : 0;
   const { value, set } = useParam(lfo ? `L${lfo}_lfoEnabled` : '__none__');
   if (!lfo || (value ?? 0) >= .5) return null;
   return <Btn small onClick={() => set(1)} title="Este LFO está apagado: no modula hasta encenderlo">ENCENDER LFO {'ABCD'[lfo - 1]}</Btn>;
@@ -100,7 +102,7 @@ export function ModMatrixPanel({ layer }: { layer: number }) {
             <button type="button" className={`mod-row__flag${c.bipolar ? ' is-on' : ''}`} aria-pressed={c.bipolar}
               title="BIPOLAR: oscila alrededor del knob (± cantidad)" onClick={() => update(i, { bipolar: !c.bipolar })}>±</button>
             <Select label="Curva" value={c.curve} options={MOD_CURVES.map((n, k) => ({ value: k, label: n }))} onChange={v => update(i, { curve: Number(v) })} />
-            <LfoAutoOn source={c.source} />
+            <LfoAutoOn source={c.source} layer={layer} />
             <button type="button" className="icon-btn" aria-label="Quitar conexión" onClick={() => remove(i)}>×</button>
           </div>
         );

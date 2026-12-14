@@ -5,7 +5,7 @@
 // default) loads while moving with the arrow keys.
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Btn, Empty, Segmented } from '../ui/controls';
-import { Modal } from '../ui/Modal';
+import { Modal, anyModalOpen } from '../ui/Modal';
 import { recordUse, setCategory, setMetaFavorite, setTags, useBrowserMeta } from './meta';
 import {
   applyFilters, EMPTY_FILTERS, facetCounts, groupRows, ORIGIN_LABEL, scopeOf, SORT_LABEL, sortItems,
@@ -45,8 +45,10 @@ const SCOPE: Record<BrowserModule, Record<Scope, { facet: string; badge: string;
   },
 };
 
-export function SoundBrowser({ module, title, provider, layer = 0, onClose, extra }: {
+export function SoundBrowser({ module, title, provider, layer = 0, onClose, extra, inline = false }: {
   module: BrowserModule; title: string; provider: Provider; layer?: number; onClose: () => void;
+  /** v40: rendered inside the module (LIBRERÍA in the side bar) instead of a dialog. */
+  inline?: boolean;
   /** Source management shown under the filters (DX7 cartridges, MT-32 ROMs…). */
   extra?: ReactNode;
 }) {
@@ -91,6 +93,10 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
     recents: resolved.filter(i => i.lastUsed > 0).length,
   }), [resolved, filters]);
   const current = resolved.find(i => i.key === selected) ?? null;
+  // Categories named after a source (DX7, D-50, MT-32…) are collections, not kinds of sound.
+  const collectionNames = new Set(Object.values(ORIGIN_LABEL));
+  const soundCategories = facets.categories.filter(([c]) => !collectionNames.has(c));
+  const collections = facets.categories.filter(([c]) => collectionNames.has(c));
 
   const load = async (item: ResolvedItem) => {
     if (item.subItems) {
@@ -130,14 +136,28 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
     else if (!typing && (e.key === 'f' || e.key === 'F') && current) { e.preventDefault(); toggleFav(current); }
   };
 
+  // Inline panel: Escape goes back to the module view (a dialog on top keeps it; a search
+  // with text clears first, as the field does natively).
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!inline) return;
+    const onEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || anyModalOpen()) return;
+      if (e.target === searchRef.current && searchRef.current?.value) return;
+      closeRef.current();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [inline]);
+
   const layers = LAYER_LABELS[module];
   const scopeText = SCOPE[module];
   // The scope filter only makes sense when the module mixes both kinds of sounds.
   const mixedScopes = new Set(resolved.map(scopeOf)).size > 1;
   const anyFilter = filters.scope || filters.query || filters.origin !== 'all' || filters.favorites || filters.recents || filters.category || filters.tags.length || filters.engine;
 
-  return (
-    <Modal title={title} onClose={onClose} wide>
+  const body = (
       <div className="sb" onKeyDown={onKey}>
         {/* ------------------------------------------------------------ filters */}
         <aside className="sb__filters" aria-label="Filtros">
@@ -167,8 +187,12 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
           </div>
           <div className="sb__group sb__group--scroll">
             <span className="sb__title">CATEGORÍAS</span>
-            {facets.categories.map(([c, n]) => (
+            {soundCategories.map(([c, n]) => (
               <button key={c} type="button" className={`sb__facet${filters.category === c ? ' is-on' : ''}`} onClick={() => patch({ category: filters.category === c ? null : c })}>
+                <span>{c}</span><b>{n}</b></button>))}
+            {collections.length > 0 && <span className="sb__title sb__title--sub">COLECCIONES</span>}
+            {collections.map(([c, n]) => (
+              <button key={c} type="button" className={`sb__facet sb__facet--collection${filters.category === c ? ' is-on' : ''}`} onClick={() => patch({ category: filters.category === c ? null : c })}>
                 <span>{c}</span><b>{n}</b></button>))}
           </div>
           {facets.engines.length > 1 && (
@@ -215,23 +239,33 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
           <div ref={listRef} className={`sb__list${prefs.view === 'cards' ? ' sb__list--cards' : ''}`} role="listbox" aria-label="Sonidos" tabIndex={-1}>
             {rows.map(r => r.kind === 'header'
               ? <div key={`h-${r.label}`} className="sb__header">{r.label}<span>{r.count}</span></div>
-              : (
-                <div key={r.item.key} data-key={r.item.key} role="option" aria-selected={r.item.key === selected}
-                  className={`sb__row${r.item.key === selected ? ' is-selected' : ''}${r.item.key === provider.activeKey ? ' is-active' : ''}`}
-                  onClick={() => setSelected(r.item.key)} onDoubleClick={() => void load(r.item)}>
-                  <button type="button" className={`star${r.item.favorite ? ' is-on' : ''}`} aria-pressed={r.item.favorite} aria-label={`Favorito ${r.item.name}`}
-                    onClick={e => { e.stopPropagation(); toggleFav(r.item); }}>★</button>
-                  {r.item.number && <span className="sb__num">{r.item.number}</span>}
-                  <span className="sb__name">{r.item.name}</span>
-                  {prefs.view !== 'cards' && r.item.tags.slice(0, 3).map(t => <span key={t} className="sb__tag">#{t}</span>)}
-                  <span className={`sb__origin sb__origin--${r.item.origin}`}>{ORIGIN_LABEL[r.item.origin]}</span>
-                  {/* Piano: every row is a Sound, so only Performances are badged. */}
-                  {mixedScopes && (scopeOf(r.item) === 'layer'
-                    ? module !== 'piano' && <span className="sb__scope sb__scope--layer" title={scopeText.layer.text}>→ {scopeText.layer.badge} {layers[target]}</span>
-                    : <span className="sb__scope sb__scope--module" title={scopeText.module.text}>{scopeText.module.badge}</span>)}
-                  <span className="sb__detail">{busy === r.item.key ? 'CARGANDO…' : r.item.detail}</span>
+              : (() => {
+                const it = r.item;
+                const scope = scopeOf(it);
+                const active = it.key === provider.activeKey;
+                // Origin only when it says something (not FÁBRICA, not already filtered by it).
+                const showOrigin = it.origin !== 'factory' && filters.origin === 'all';
+                // The category is already the group header: show the engine / source instead.
+                const detail = it.detail && it.detail.toUpperCase() !== it.category.toUpperCase() ? it.detail : it.engine ?? '';
+                return (
+                <div key={it.key} data-key={it.key} role="option" aria-selected={it.key === selected}
+                  title={mixedScopes ? scopeText[scope].title : undefined}
+                  className={`sb__row${mixedScopes ? ` sb__row--${scope}` : ''}${it.key === selected ? ' is-selected' : ''}${active ? ' is-active' : ''}`}
+                  onClick={() => setSelected(it.key)} onDoubleClick={() => void load(it)}>
+                  <button type="button" className={`star${it.favorite ? ' is-on' : ''}`} aria-pressed={it.favorite} aria-label={`Favorito ${it.name}`}
+                    onClick={e => { e.stopPropagation(); toggleFav(it); }}>★</button>
+                  {it.number && <span className="sb__num">{it.number}</span>}
+                  <span className="sb__name">{it.name}</span>
+                  {active && <span className="sb__live" title="Es el sonido cargado ahora">EN USO</span>}
+                  {prefs.view !== 'cards' && it.tags.slice(0, 3).map(t => <span key={t} className="sb__tag">#{t}</span>)}
+                  {showOrigin && <span className={`sb__origin sb__origin--${it.origin}`}>{ORIGIN_LABEL[it.origin]}</span>}
+                  {/* Only a layer item says where it goes; a whole patch is the amber bar. Piano: Performances. */}
+                  {mixedScopes && scope === 'layer' && module !== 'piano' && <span className="sb__scope sb__scope--layer" title={scopeText.layer.text}>→ {scopeText.layer.badge} {layers[target]}</span>}
+                  {mixedScopes && scope === 'module' && module === 'piano' && <span className="sb__scope sb__scope--module" title={scopeText.module.text}>{scopeText.module.badge}</span>}
+                  <span className="sb__detail" title={detail}>{busy === it.key ? 'CARGANDO…' : detail}</span>
                 </div>
-              ))}
+                );
+              })())}
             {!rows.length && <Empty>{provider.loading ? 'Cargando…' : anyFilter ? 'Sin resultados con estos filtros.' : 'No hay sonidos.'}</Empty>}
           </div>
         </section>
@@ -245,7 +279,17 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
               : <Empty>Selecciona un sonido para ver sus detalles. Doble clic o Enter lo carga.</Empty>}
         </aside>
       </div>
-    </Modal>
+  );
+  if (!inline) return <Modal title={title} onClose={onClose} wide>{body}</Modal>;
+  return (
+    <section className="sb-panel" aria-label={title}>
+      <header className="sb-panel__head">
+        <h2>{title}</h2>
+        <span className="hint">Doble clic o Intro carga · ESC vuelve</span>
+        <button type="button" className="modal__close" aria-label="Volver" onClick={onClose}>×</button>
+      </header>
+      {body}
+    </section>
   );
 }
 
@@ -277,11 +321,17 @@ function Details({ item, module, layers, scope, target, setTarget, busy, onLoad,
   const run = async (fn?: (v: string) => Promise<boolean>) => { if (fn && text.trim() && await fn(text.trim())) setMode(null); };
   return (
     <div className="sb__detail-card">
-      <span className={`sb__origin sb__origin--${item.origin}`}>{ORIGIN_LABEL[item.origin]}{item.number ? ` · ${item.number}` : ''}</span>
+      <div className="sb__dhead">
+        <span className={`sb__origin sb__origin--${item.origin}`}>{ORIGIN_LABEL[item.origin]}{item.number ? ` · ${item.number}` : ''}</span>
+      </div>
       <h3 className="sb__dname">{item.name}</h3>
+      {item.engine && (
+        <div className="sb__engines" aria-label={module === 'piano' ? 'Tipo' : 'Motores'}>
+          {[...new Set(item.engine.split(/\s+\+\s+/).filter(Boolean))].map(e => <span key={e} className="sb__engine">{e}</span>)}
+        </div>
+      )}
       <dl className="sb__info">
         <dt>Categoría</dt><dd>{item.category}{mode !== 'category' && <button type="button" className="sb__link" onClick={() => { setText(item.category); setMode('category'); }}>cambiar</button>}</dd>
-        {item.engine && <><dt>{module === 'piano' ? 'Tipo' : 'Motor'}</dt><dd>{item.engine}</dd></>}
         {(item.info ?? []).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
         <dt>Uso</dt><dd>{item.uses ? `${item.uses} ${item.uses === 1 ? 'vez' : 'veces'} · ${new Date(item.lastUsed).toLocaleDateString()}` : 'sin usar'}</dd>
       </dl>
@@ -322,6 +372,7 @@ function Details({ item, module, layers, scope, target, setTarget, busy, onLoad,
           {item.remove && <Btn plain small variant="danger" onClick={() => setMode('delete')}>BORRAR</Btn>}
         </div>
       )}
+      <p className="sb__keys"><kbd>↑</kbd><kbd>↓</kbd> mover · <kbd>Enter</kbd> cargar · <kbd>F</kbd> favorito · <kbd>/</kbd> buscar</p>
       {(mode === 'rename' || mode === 'duplicate') && (
         <form className="sb__inline" onSubmit={e => { e.preventDefault(); void run(mode === 'rename' ? item.rename : item.duplicate); }}>
           <input className="input" autoFocus maxLength={64} value={text} onChange={e => setText(e.target.value)} aria-label={mode === 'rename' ? 'Nuevo nombre' : 'Nombre de la copia'} />

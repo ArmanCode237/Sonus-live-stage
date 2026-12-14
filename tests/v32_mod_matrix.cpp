@@ -55,9 +55,9 @@ int main() {
         std::printf("wheel -> cutoff: wheel 0 hf %.4f, wheel 1 hf %.4f\n", hfDown, hfUp);
         assert(hfUp > hfDown * 2 && "the wheel must open the filter");
     }
-    {   // per-voice sources are rejected on non-voice targets, accepted on voice targets
+    {   // per-voice sources are rejected on layer-wide targets (v39: resonance is now a voice field), accepted on voice targets
         StageSynthModule s; setupSaw(s);
-        s.setModMatrix({{MOD_VELOCITY, "L1_res", .5f, false, 0}, {MOD_VELOCITY, "L1_cut", .6f, false, 0}, {MOD_LFO1, "L9_cut", .2f, false, 0}});
+        s.setModMatrix({{MOD_VELOCITY, "L1_portamento", .5f, false, 0}, {MOD_VELOCITY, "L1_cut", .6f, false, 0}, {MOD_LFO1, "L9_cut", .2f, false, 0}});
         assert(s.getModMatrix().size() == 1 && s.getModMatrix()[0].target == "L1_cut");
         double hfSoft = 0, hfHard = 0;
         s.noteOn(48, 48, 10); renderEnergy(s, 40, &hfSoft); s.allNotesOff(); renderEnergy(s, 40);
