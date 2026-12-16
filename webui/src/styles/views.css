@@ -20,7 +20,7 @@
 .layer-row.is-selected { box-shadow: inset 3px 0 0 var(--led), inset 0 1px 2px #0008; background: rgba(0,0,0,.42); }
 .layer-row__tag { flex: none; min-width: 32px; height: calc(var(--ctl-h) * .82); font: 800 var(--fs-xs)/1 var(--display); color: #e2e4e6;
   background: linear-gradient(180deg, var(--rubber-hi), var(--rubber)); border: 1px solid var(--rubber-edge); border-radius: 3px; box-shadow: 0 2px 0 #000; }
-.layer-row.is-selected .layer-row__tag { color: #fff; box-shadow: inset 0 0 0 1px var(--led), 0 0 6px rgba(255,42,31,.5), 0 2px 0 #000; }
+.layer-row.is-selected .layer-row__tag { color: #fff; box-shadow: inset 0 0 0 1px var(--led), 0 0 6px rgba(61,155,255,.5), 0 2px 0 #000; }
 .layer-row__name { flex: 1 1 auto; min-width: 0; padding: 0; text-align: left; background: none; border: 0; color: #fff; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer-row__name:hover { text-decoration: underline; text-decoration-color: var(--led); }
 .layer-row .knob { flex-direction: row; gap: 6px; min-width: 0; }
@@ -40,7 +40,7 @@
 .pad { grid-area: pad; width: 100%; height: calc(var(--u) * 5.2); background: linear-gradient(180deg, var(--rubber-hi) 0%, var(--rubber) 55%, #111 100%);
   border: 1px solid var(--rubber-edge); border-radius: 4px; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 3px 0 #000, 0 4px 5px rgba(0,0,0,.4); }
 .pad:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 1px 0 #000; }
-.pad.is-active { box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,42,31,.7), 0 3px 0 #000, 0 0 10px rgba(255,42,31,.35); }
+.pad.is-active { box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(61,155,255,.7), 0 3px 0 #000, 0 0 10px rgba(61,155,255,.35); }
 .pads.is-storing .pad { box-shadow: inset 0 0 0 1px var(--amber), 0 3px 0 #000; animation: store-blink 1s steps(2) infinite; }
 @keyframes store-blink { 50% { box-shadow: inset 0 0 0 1px transparent, 0 3px 0 #000; } }
 

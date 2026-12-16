@@ -213,10 +213,10 @@ export const FaderView = memo(function FaderView({ label, value, spec, onChange,
         onKeyDown={onKeyDown}
         onDoubleClick={() => ready && onChange(spec.defaultValue)}>
         {/* Drawbar: the cap travels inside the track (pulled out = lower), the rod follows it. */}
-        {drawbar && <div className="fader__rod" style={{ height: `calc(${norm} * (100% - 28px))` }} />}
+        {drawbar && <div className="fader__rod" style={{ height: `calc(${norm} * (100% - var(--db-cap, 28px)))` }} />}
         {!drawbar && <div className="fader__fill" style={{ height: `${norm * 100}%` }} />}
         {!drawbar && <div className="fader__ticks" aria-hidden="true" />}
-        <div className="fader__cap" style={{ top: drawbar ? `calc(${norm} * (100% - 28px))` : `${pos * 100}%` }} />
+        <div className="fader__cap" style={{ top: drawbar ? `calc(${norm} * (100% - var(--db-cap, 28px)))` : `${pos * 100}%` }} />
       </div>
       </div>
       <ValueReadout className="fader__value" label={label} text={text} spec={spec} value={value} format={format}
@@ -268,12 +268,20 @@ export function Lcd({ children, className = '' }: { children: ReactNode; classNa
   return <div className={`lcd ${className}`}>{children}</div>;
 }
 
+/** Master L/R meter. v51: same fixed dBFS scale as LevelMeter (-48..+6 dB): the colour bands
+ *  belong to the scale (green up to -12 dB, amber to -3 dB, red above), so a low level is
+ *  always green. Before, the gradient was stretched over the lit part and its end looked red. */
+const METER_FLOOR = -48, METER_CEIL = 6;
+const meterCut = (v: number) => {
+  const db = 20 * Math.log10(Math.max(v, 1e-6));
+  const pos = Math.min(1, Math.max(0, (db - METER_FLOOR) / (METER_CEIL - METER_FLOOR)));
+  return `inset(0 ${((1 - pos) * 100).toFixed(2)}% 0 0)`;
+};
 export function Meter({ left, right, clip }: { left: number; right: number; clip?: boolean }) {
-  const pct = (v: number) => `${Math.min(100, Math.max(0, Math.sqrt(Math.max(0, v)) * 100))}%`;
   return (
     <div className={`meter${clip ? ' is-clip' : ''}`} aria-label="Nivel de salida" role="img">
-      <div className="meter__bar"><div style={{ width: pct(left) }} /></div>
-      <div className="meter__bar"><div style={{ width: pct(right) }} /></div>
+      <div className="meter__bar"><div className="meter__fill" style={{ clipPath: meterCut(left) }} /></div>
+      <div className="meter__bar"><div className="meter__fill" style={{ clipPath: meterCut(right) }} /></div>
     </div>
   );
 }

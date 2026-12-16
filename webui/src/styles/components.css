@@ -35,7 +35,7 @@
 .btn--sm { min-height: calc(var(--ctl-h) * .82); padding: 0 calc(var(--u) * 1.1); }
 .btn .led { margin-right: 1px; }
 .btn.is-active { color: #fff; }
-.btn.is-active:not(:has(.led)) { box-shadow: inset 0 0 0 1px var(--led), 0 0 6px rgba(255, 42, 31, .45), 0 2px 0 #000; }
+.btn.is-active:not(:has(.led)) { box-shadow: inset 0 0 0 1px var(--led), 0 0 6px rgba(61, 155, 255, .45), 0 2px 0 #000; }
 .btn--primary { color: #fff; background: linear-gradient(180deg, #ff7356 0%, var(--store) 50%, #b8301a 100%); border-color: #5c1408; }
 .btn--danger { color: #fff; background: linear-gradient(180deg, #8d1a14, #5a0d0a); }
 .btn--ghost { background: transparent; box-shadow: none; border-color: transparent; }
@@ -64,10 +64,10 @@
 .knob__svg { width: var(--knob-md); height: var(--knob-md); overflow: visible; cursor: ns-resize; touch-action: none; }
 .knob--sm .knob__svg { width: var(--knob-sm); height: var(--knob-sm); }
 .knob--lg .knob__svg { width: var(--knob-lg); height: var(--knob-lg); }
-.knob__dot { fill: #3b1512; }
+.knob__dot { fill: #14263f; }
 /* v41 value arc: only the SYNTH page shows it (synth-workspace.css) */
 .knob__track, .knob__arc { display: none; }
-.knob__dot.is-lit { fill: var(--led); filter: drop-shadow(0 0 2px rgba(255, 42, 31, .95)); }
+.knob__dot.is-lit { fill: var(--led); filter: drop-shadow(0 0 2px rgba(61, 155, 255, .95)); }
 .knob__skirt { fill: #111214; stroke: #000; stroke-width: 1.2; }
 .knob__grip { stroke: #2a2c2f; stroke-width: 1.6; stroke-linecap: round; }
 .knob__cap { fill: #1e2023; stroke: #34373b; stroke-width: 1; }
@@ -99,7 +99,7 @@
 .fader__seg--red { background: #3a1311; }
 .fader__seg--green.is-lit { background: var(--green); box-shadow: 0 0 4px rgba(76, 217, 100, .8); }
 .fader__seg--amber.is-lit { background: var(--amber); box-shadow: 0 0 4px rgba(255, 194, 26, .8); }
-.fader__seg--red.is-lit { background: var(--led); box-shadow: 0 0 4px rgba(255, 42, 31, .8); }
+.fader__seg--red.is-lit { background: #ff3b30; box-shadow: 0 0 4px rgba(255, 42, 31, .8); }
 .fader__value { font: 600 var(--fs-xs)/1.3 var(--display); color: var(--oled); background: #000; padding: 0 4px; border-radius: 2px; }
 .fader--drawbar .fader__track { width: 22px; border-radius: 3px; background: #050506; }
 .fader--drawbar .fader__rod { position: absolute; top: 0; left: 50%; width: 8px; transform: translateX(-50%); background: linear-gradient(90deg, #6f757c, #dadfe3, #6f757c); }

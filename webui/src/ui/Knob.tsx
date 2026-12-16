@@ -48,6 +48,10 @@ export function KnobDefs() {
         <radialGradient id="knob-face" cx=".5" cy=".32" r=".75">
           <stop offset="0" stopColor="#3b4651" /><stop offset=".6" stopColor="#222a32" /><stop offset="1" stopColor="#151b21" />
         </radialGradient>
+        {/* v50 brushed-metal cap (light aluminium, like the caps of a hardware synth). */}
+        <radialGradient id="knob-metal" cx=".42" cy=".3" r=".8">
+          <stop offset="0" stopColor="#f4f6f8" /><stop offset=".45" stopColor="#c9cfd5" /><stop offset=".8" stopColor="#959ea6" /><stop offset="1" stopColor="#6f7880" />
+        </radialGradient>
         <radialGradient id="knob-sheen" cx=".36" cy=".26" r=".55">
           <stop offset="0" stopColor="#ffffff" stopOpacity=".34" /><stop offset=".45" stopColor="#ffffff" stopOpacity=".07" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
@@ -62,6 +66,13 @@ const DOTS = Array.from({ length: 15 }, (_, i) => {
   const t = i / 14;
   const rad = ((-135 + t * 270) * Math.PI) / 180;
   return { t, x: 40 + Math.sin(rad) * 35, y: 40 - Math.cos(rad) * 35 };
+});
+// v50 LED segment ring (hardware encoder): 21 radial segments from -135° to +135°.
+const SEGS = Array.from({ length: 21 }, (_, i) => {
+  const t = i / 20;
+  const rad = ((-135 + t * 270) * Math.PI) / 180;
+  const sx = Math.sin(rad), cy = Math.cos(rad);
+  return { t, d: `M${(40 + sx * 30.6).toFixed(2)} ${(40 - cy * 30.6).toFixed(2)}L${(40 + sx * 36.4).toFixed(2)} ${(40 - cy * 36.4).toFixed(2)}` };
 });
 // Knurled skirt: 32 short grip lines between the face (r 21) and the body edge (r 26.5).
 const GRIP = Array.from({ length: 32 }, (_, i) => {
@@ -165,6 +176,12 @@ export const KnobView = memo(function KnobView({ label, value, spec, onChange, s
         {ready && <path className="knob__halo" d={arcPath(a, b, 34)} />}
         {ready && <path className="knob__arc" d={arcPath(a, b, 34)} />}
         <path className="knob__scale" d={SCALE} />
+        <g className="knob__segs">
+          {SEGS.map(g => {
+            const lit = ready && g.t >= a - 0.026 && g.t <= b + 0.026 && (b - a > 0.001 || Math.abs(g.t - origin) < 0.026);
+            return <path key={g.t} className={lit ? 'knob__seg is-lit' : 'knob__seg'} d={g.d} />;
+          })}
+        </g>
         <g className="knob__ring">
           {DOTS.map(d => {
             const lit = ready && d.t >= a - 0.035 && d.t <= b + 0.035 && (b - a > 0.001 || Math.abs(d.t - origin) < 0.035);
@@ -180,8 +197,10 @@ export const KnobView = memo(function KnobView({ label, value, spec, onChange, s
         <path className="knob__grip" d={GRIP} />
         <circle className="knob__cap" cx="40" cy="40" r="21" />
         <circle className="knob__sheen" cx="40" cy="40" r="20.4" />
+        <circle className="knob__metal" cx="40" cy="40" r="18.2" />
         <g transform={`rotate(${-135 + norm * 270} 40 40)`}>
           <line className="knob__pointer" x1="40" y1="31" x2="40" y2="20.5" />
+          <line className="knob__notch" x1="40" y1="34" x2="40" y2="22.6" />
         </g>
       </svg>
       <span className="knob__label" id={labelId}>{label}</span>

@@ -1,0 +1,222 @@
+/* v51 · LENGUAJE DE EDITOR MODERNO + ACENTO AZUL
+   Aplica el análisis de la referencia (editor de sintetizador moderno, CHANGELOG_UI v51):
+     acento    azul en toda la consola (selecciones, LEDs, arcos); el rojo queda solo para peligro y clip;
+     knobs     tapa mate grande con sombra, arco de valor fino separado de la tapa; jerarquía:
+               el primer knob de cada grupo (el parámetro principal) lleva tapa clara, el resto oscura;
+     lecturas  «chips» redondeados con el valor en el color de la sección;
+     pestañas  barra de color superior (como las categorías de la referencia);
+     programas teselas planas: número y nombre, y una barra de nivel inferior que se enciende;
+     tempo     módulo [−][LCD TEMPO · INT/EXT · valor · LED de pulso][+][TAP / EXT];
+     medidor   MASTER L/R en escala fija de dBFS (verde / ámbar / rojo según el nivel real).
+   Solo presentación; se carga la última. Sin !important. */
+
+.console {
+  --ctl-accent: #3d9bff;
+  --accent-soft: #8cc4ff;
+  --tile: #25282c;
+  --tile-hi: #2d3035;
+  --tile-edge: #15171a;
+}
+
+/* ───────────── 1 · KNOBS ───────────── */
+.console :is(.knob__segs, .knob__scale, .knob__halo, .knob__grip, .knob__sheen, .knob__pointer, .knob__rim, .knob__ring) { display: none; }
+.console .knob__track { display: inline; fill: none; stroke: #ffffff17; stroke-width: 2.6; stroke-linecap: round; }
+.console .knob__arc { display: inline; fill: none; stroke: color-mix(in srgb, var(--ctl-on) 85%, #fff); stroke-width: 3; stroke-linecap: round; }
+/* Sombra bajo la tapa (separa la tapa del arco). */
+.console .knob__skirt { r: 27.5px; fill: #0c0d0f; stroke: none; }
+/* Tapa oscura por defecto (parámetros secundarios). */
+.console .knob__cap { r: 25px; fill: url(#knob-face); stroke: #4a5560; stroke-width: .8; }
+.console .knob__metal { display: none; r: 25px; }
+.console .knob__notch { display: inline; stroke: #e9eef2; stroke-width: 3; stroke-linecap: round; }
+/* Tapa clara: parámetro principal de cada grupo y los volúmenes de cabecera. */
+.console :is(.knobs > .knob:first-child, .head-vol .knob) .knob__metal { display: inline; fill: url(#knob-metal); stroke: #ffffff8c; stroke-width: .8; }
+.console :is(.knobs > .knob:first-child, .head-vol .knob) .knob__notch { stroke: #1d2227; }
+.console .knob__svg:hover .knob__cap { filter: brightness(1.2); }
+.console .knob__svg:hover .knob__metal { filter: brightness(1.06); }
+.console .knob__svg:hover .knob__track { stroke: #ffffff26; }
+.console .knob__svg:focus-visible .knob__skirt { stroke: var(--ctl-on); stroke-width: 1.6; }
+.console .knob.is-disabled .knob__arc { stroke: var(--ctl-muted); }
+.console .knob.is-disabled :is(.knob__metal, .knob__cap) { filter: brightness(.6); }
+
+/* Lecturas como chips redondeados. */
+.console .knob__value {
+  border-radius: 9px; border: 0; background: #131518; box-shadow: inset 0 0 0 1px #ffffff0d;
+  color: color-mix(in srgb, var(--ctl-on) 45%, #fff);
+}
+.console .knob__value.is-editable:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ctl-on) 55%, transparent); }
+.console .knob__label { color: #d6dbe0; }
+
+/* ───────────── 2 · PESTAÑAS: barra superior de color ───────────── */
+.console .tabs__tab, .console .srk-tab, .console .view--synth-rack .srk-tab {
+  border-radius: 0; border: 0; border-top: 2px solid color-mix(in srgb, var(--ctl-on) 35%, #2a2d31);
+  background: #1d1f22; box-shadow: none; color: #8f98a1;
+}
+.console :is(.tabs__tab, .srk-tab):hover:not(:disabled), .console .view--synth-rack .srk-tab:hover { background: #25282c; color: #e3e7eb; border-top-color: color-mix(in srgb, var(--ctl-on) 60%, #2a2d31); }
+.console :is(.tabs__tab, .srk-tab).is-active, .console .view--synth-rack .srk-tab.is-active {
+  background: #2b2e33; color: #fff; border-top-color: var(--ctl-on); box-shadow: none; text-shadow: none;
+}
+
+/* ───────────── 3 · TECLAS DE PROGRAMA: teselas ─────────────
+   Tesela plana como las casillas de fuentes de la referencia: número arriba en el color de
+   la sección, nombre grande debajo y una barra de nivel abajo que se enciende en el programa
+   activo (ámbar en STORE, cian al cargar). */
+.console .view--main .pads { gap: 6px; }
+.console .view--main .pads .pad {
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 3px;
+  padding: 6px 9px 8px; overflow: hidden; border-radius: 4px;
+  background: var(--tile); border: 1px solid var(--tile-edge); box-shadow: none; filter: none;
+  transition: background .12s;
+}
+.console .view--main .pads .pad::after {
+  display: block; content: ""; position: absolute; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: 3px;
+  border-radius: 0; background: #ffffff10; box-shadow: none;
+}
+.console .view--main .pad__led { display: none; }
+.console .view--main .pad .pad__number { text-align: left;
+  display: block; padding: 0; background: none; border: 0; box-shadow: none; text-shadow: none;
+  font: 700 10px/1 var(--display); letter-spacing: .1em; color: color-mix(in srgb, var(--led) 70%, #8f98a1);
+}
+.console .view--main .pad .pad__name {
+  display: block; padding: 0; background: none; box-shadow: none; border-radius: 0; text-shadow: none;
+  font: 700 11.5px/1.12 var(--font); letter-spacing: .03em; color: #c9cfd5; text-transform: uppercase;
+}
+@container console (max-height: 760px) {
+  .console .view--main .pads .pad { padding: 5px 8px 6px; gap: 2px; }
+  .console .view--main .pad .pad__name { font-size: 10.5px; line-height: 1.08; }
+}
+.console .view--main .pad__text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin: 0; max-height: none; }
+.console .view--main .pad:hover:not(:disabled) { background: var(--tile-hi); transform: none; }
+.console .view--main .pad:hover:not(:disabled) .pad__number { transform: none; }
+.console .view--main .pad:active:not(:disabled) { background: #1f2125; transform: none; box-shadow: none; }
+.console .view--main .pad:active:not(:disabled) .pad__number { transform: none; box-shadow: none; }
+.console .view--main .pad.is-active {
+  background: linear-gradient(180deg, #2b2e33 0%, color-mix(in srgb, var(--led) 22%, #24272b) 100%);
+  border-color: color-mix(in srgb, var(--led) 40%, var(--tile-edge)); box-shadow: none;
+}
+.console .view--main .pad.is-active::after { background: var(--led); box-shadow: 0 0 10px color-mix(in srgb, var(--led) 70%, transparent); }
+.console .view--main .pad.is-active .pad__number { color: var(--led); background: none; box-shadow: none; text-shadow: none; }
+.console .view--main .pad.is-active .pad__name,
+.console .view--main .pad-cell:has(.pad.is-active) .pad__name { color: #fff; text-shadow: none; }
+.console .view--main .pads.is-storing .pad { border-color: color-mix(in srgb, var(--amber) 45%, var(--tile-edge)); box-shadow: none; }
+.console .view--main .pads.is-storing .pad::after { background: var(--amber); animation: v51-store 1s steps(2) infinite; }
+.console .view--main .pads.is-storing .pad__number { color: var(--amber); background: none; animation: none; }
+.console .view--main .pads.is-storing .pad__name { color: #ffe2a6; }
+.console .view--main .pad.is-loading::after { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+.console .view--main .pad.is-loading .pad__number { background: none; box-shadow: none; color: var(--cyan); }
+@keyframes v51-store { 50% { opacity: .25; } }
+
+/* ───────────── 4 · TEMPO ───────────── */
+.console .tempo {
+  display: flex; align-items: stretch; gap: 3px; height: 40px; padding: 3px; overflow: visible;
+  background: #0b0d10; border: 1px solid #000; border-radius: 8px; box-shadow: inset 0 1px 2px #000a, 0 1px 0 #ffffff17;
+}
+.console .tempo__step {
+  flex: none; width: 24px; padding: 0; cursor: pointer; border-radius: 5px;
+  font: 700 16px/1 var(--font); color: #d6dbe0;
+  background: linear-gradient(180deg, var(--key-top), var(--key-bot)); border: 1px solid var(--key-edge);
+  box-shadow: inset 0 1px 0 var(--key-hi), 0 1px 0 #000;
+}
+.console .tempo__step:hover:not(:disabled) { background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-bot)); color: #fff; }
+.console .tempo__step:active:not(:disabled) { background: var(--key-press); box-shadow: inset 0 2px 3px #000c; transform: translateY(1px); }
+.console .tempo__step:disabled { opacity: .35; cursor: default; }
+.console .tempo__lcd {
+  display: grid; grid-template-rows: auto 1fr; align-items: center; min-width: 92px; padding: 3px 8px 2px; cursor: text;
+  background: linear-gradient(180deg, #08131c, #0b1822); border: 1px solid #1c2c38; border-radius: 4px;
+  box-shadow: inset 0 1px 4px #000c;
+}
+.console .tempo__head { display: flex; align-items: center; gap: 5px; font: 600 8.5px/1 var(--display); letter-spacing: .14em; color: #6f8ea3; }
+.console .tempo__label { display: inline; font: inherit; color: inherit; letter-spacing: inherit; }
+.console .tempo__src { margin-left: auto; color: var(--accent-soft); }
+.console .tempo.is-ext .tempo__src { color: var(--amber); }
+.console .tempo__readout { display: flex; align-items: baseline; justify-content: flex-end; gap: 4px; }
+.console .tempo__input {
+  width: 3.3ch; height: 20px; padding: 0; text-align: right; background: transparent; border: 0;
+  font: 700 18px/1 var(--display); color: #e8f4ff; text-shadow: 0 0 6px #6fb6ff55; font-variant-numeric: tabular-nums;
+}
+.console .tempo__input:focus { outline: 1px solid var(--ctl-accent); outline-offset: 1px; background: #ffffff0a; }
+.console .tempo__unit { display: inline; font: 600 8.5px/1 var(--display); letter-spacing: .12em; color: #6f8ea3; }
+.console .tempo__beat { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #16283a; animation: v51-beat var(--beat, .5s) linear infinite; }
+.console .tempo.is-ext .tempo__beat { animation: none; }
+.console .tempo__beat.is-flash { animation: tempo-beat-flat .22s ease-out; }
+@keyframes v51-beat { 0%, 16% { background: var(--ctl-accent); box-shadow: 0 0 6px var(--ctl-accent); } 17%, 100% { background: #16283a; box-shadow: none; } }
+.console .tempo__keys { display: flex; flex-direction: column; gap: 3px; }
+.console .tempo__btn {
+  display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 4px; min-width: 40px; height: auto; margin: 0; padding: 0 6px;
+  font: 700 9px/1 var(--font); letter-spacing: .1em; color: #c9cfd5; border-radius: 4px;
+  background: linear-gradient(180deg, var(--key-top), var(--key-bot)); border: 1px solid var(--key-edge);
+  box-shadow: inset 0 1px 0 var(--key-hi), 0 1px 0 #000;
+}
+.console .tempo__btn:hover { background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-bot)); color: #fff; }
+.console .tempo__btn:active { background: var(--key-press); box-shadow: inset 0 2px 3px #000c; transform: translateY(1px); }
+.console .tempo__ext .led { width: 8px; height: 3px; border-radius: 2px; background: #121417; box-shadow: none; }
+.console .tempo__ext.is-on { color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--amber) 30%, var(--key-top)), var(--key-bot)); }
+.console .tempo__ext.is-on .led { background: var(--amber); box-shadow: 0 0 5px var(--amber); }
+.console .tempo__ext.is-on.is-receiving .led { background: var(--green); box-shadow: 0 0 5px var(--green); }
+@container console (max-width: 1300px) {
+  .console .tempo__unit { display: none; }
+  .console .tempo__lcd { min-width: 70px; }
+  .console .tempo__btn { padding: 0 6px; }
+}
+
+/* ───────────── 5 · MEDIDOR MASTER ───────────── */
+.console .meter__bar { position: relative; overflow: hidden; }
+.console .meter__bar > .meter__fill {
+  position: absolute; inset: 0; width: auto; height: auto; border-radius: 0; transition: clip-path 60ms linear;
+  background: linear-gradient(90deg, #2fd27a 0%, #6be35a 66.6%, #ffc23d 66.7%, #ffb02e 83.2%, #ff4b3a 83.3%, #ff2a2a 100%);
+}
+.console .meter.is-clip .meter__bar { box-shadow: inset 0 0 0 1px #ff3b30; }
+
+@media (prefers-reduced-motion: reduce) {
+  .console .tempo__beat, .console .view--main .pads.is-storing .pad::after { animation: none; }
+}
+
+/* ═════════════ v53 · DRAWBARS ESTILIZADAS ═════════════
+   Ranura fina hundida, varilla cromada delgada y tapas tipo "tip" de órgano
+   (redondeadas, con brillo y línea grabada). Escala 0-8 en mono pequeña con
+   el nivel actual resaltado en el acento azul. La altura de la tapa vive en
+   --db-cap y controls.tsx la usa para posicionar tapa y varilla. */
+.console .fader--drawbar { --db-cap: 30px; gap: 5px; }
+.console .fader--drawbar .fader__label { font: 600 9.5px/1 var(--display); letter-spacing: .04em; color: var(--label); opacity: .8; }
+.console .fader--drawbar .fader__body { gap: 5px; padding: 4px 2px; background: none; border: 0; border-radius: 0; box-shadow: none; }
+/* Escala: números finos, el valor actual en azul, los demás tenues. */
+.console .fader--drawbar .fader__scale { padding: calc(var(--db-cap) / 2 - 4px) 0; }
+.console .fader--drawbar .fader__tick { font: 500 7.5px/1 var(--display); color: #ffffff2e; text-shadow: none; min-width: 5px; }
+.console .fader--drawbar .fader__tick.is-lit { color: #ffffff8c; }
+.console .fader--drawbar .fader__tick.is-lit:has(+ .fader__tick:not(.is-lit)),
+.console .fader--drawbar .fader__tick.is-lit:last-child { color: var(--ctl-accent, #3d9bff); text-shadow: 0 0 6px color-mix(in srgb, var(--ctl-accent, #3d9bff) 60%, transparent); }
+/* Ranura: el área táctil conserva su ancho, solo se dibuja un surco de 4px. */
+.console .fader--drawbar .fader__track { width: 20px; background: none; box-shadow: none; border-radius: 0; }
+.console .fader--drawbar .fader__track::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; transform: translateX(-50%);
+  border-radius: 2px; background: #020304; box-shadow: inset 0 1px 2px #000, 0 0 0 1px #ffffff0d; }
+.console .fader--drawbar .fader__track:focus-visible { outline: 1px solid var(--ctl-accent, #3d9bff); outline-offset: 2px; border-radius: 4px; }
+/* Varilla cromada fina. */
+.console .fader--drawbar .fader__rod { width: 4px; border-radius: 0 0 1px 1px;
+  background: linear-gradient(90deg, #5e666e, #f2f5f7 40%, #9aa3ab 65%, #4d545b); box-shadow: 0 0 2px #000a; }
+/* Tapa "tip": hombro superior, cuerpo con brillo lateral y punta redondeada. */
+.console .fader--drawbar .fader__cap { left: -2px; right: -2px; height: var(--db-cap); transform: none;
+  border: 0; border-radius: 5px 5px 10px 10px / 4px 4px 12px 12px;
+  box-shadow: 0 4px 7px #000b, 0 1px 1px #000, inset 0 1px 0 #ffffff70, inset 0 -3px 4px #0005, inset 2px 0 2px #ffffff1f, inset -2px 0 3px #0004; }
+.console .fader--drawbar .fader__cap::after { display: block; content: ""; position: absolute; left: 4px; right: 4px; top: 7px; height: 1px; transform: none;
+  border-radius: 1px; background: #0000004d; box-shadow: 0 1px 0 #ffffff33; }
+.console .fader--drawbar .fader__cap::before { content: ""; position: absolute; left: 22%; width: 22%; top: 10px; bottom: 6px; border-radius: 4px;
+  background: linear-gradient(180deg, #ffffff40, #ffffff00); pointer-events: none; }
+.console .fader--brown .fader__cap { background: radial-gradient(120% 70% at 50% 100%, #5a2810, transparent 70%), linear-gradient(90deg, #6e3417, #b8673b 40%, #8d4823 70%, #5c2a11); }
+.console .fader--white .fader__cap { background: radial-gradient(120% 70% at 50% 100%, #b4b0a4, transparent 70%), linear-gradient(90deg, #cfccc2, #ffffff 40%, #ecebe5 70%, #bdbab0); }
+.console .fader--black .fader__cap { background: radial-gradient(120% 70% at 50% 100%, #050607, transparent 70%), linear-gradient(90deg, #15181b, #4a5057 40%, #2b3035 70%, #121417); }
+.console .fader--white .fader__cap::after { background: #0000002e; box-shadow: 0 1px 0 #ffffffaa; }
+/* Lectura: chip discreto. */
+.console .fader--drawbar .fader__value { font: 600 9.5px/1.5 var(--display); padding: 0 5px; border-radius: 9px; background: #0006; color: #ffffffb3; box-shadow: inset 0 0 0 1px #ffffff14; }
+/* Pozo del juego de drawbars: gradiente suave con separación por grupos (16' 5⅓' | 8'-1'). */
+.console .drawbars { gap: 4px; padding: 10px 10px 8px; border: 1px solid #000; border-radius: 10px;
+  background: linear-gradient(180deg, #14181d, #0a0c0f 60%, #08090b); box-shadow: inset 0 1px 0 #ffffff0f, inset 0 6px 14px #0008; }
+.console .drawbars > .fader:nth-child(2) { border-right: 1px solid #ffffff0d; padding-right: 2px; }
+.console .mini-drawbars { gap: 2px; padding: 6px 6px 4px; border-radius: 8px;
+  background: linear-gradient(180deg, #13171c, #090b0d); box-shadow: inset 0 1px 0 #ffffff0d, inset 0 4px 10px #0008; }
+.console .mini-drawbars .fader--drawbar { --db-cap: 20px; gap: 3px; }
+.console .mini-drawbars .fader--drawbar .fader__track { width: 16px; min-height: 30px; }
+.console .mini-drawbars .fader--drawbar .fader__cap { height: var(--db-cap); border-radius: 4px 4px 8px 8px / 3px 3px 9px 9px; }
+.console .mini-drawbars .fader--drawbar .fader__cap::after { top: 5px; }
+.console .mini-drawbars .fader--drawbar .fader__cap::before { top: 7px; bottom: 4px; }
+.console .mini-drawbars .fader--drawbar .fader__label { font-size: 8.5px; }
+.console .mini-drawbars .fader--drawbar .fader__tick { font-size: 6.5px; }
+.console .mini-drawbars .fader--drawbar .fader__body { gap: 4px; padding: 3px 1px; }

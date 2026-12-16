@@ -37,6 +37,25 @@ const SYSTEM = NAV[7];
 
 const KB_PREF = 'liveStage.keyboard';
 
+/** v52: true only after `cond` has held for `onMs`, then stays true for at least `holdMs` after it
+ *  clears. Momentary DSP peaks (one slow callback) no longer make the critical bar flash in and out. */
+function useSustained(cond: boolean, onMs = 2000, holdMs = 8000) {
+  const since = useRef<number | null>(null);
+  const until = useRef(0);
+  const [on, setOn] = useState(false);
+  const now = performance.now();
+  if (cond) { if (since.current === null) since.current = now; if (now - since.current >= onMs) until.current = now + holdMs; }
+  else since.current = null;
+  const want = now < until.current;
+  useEffect(() => { if (want !== on) setOn(want); }, [want, on]);
+  useEffect(() => {
+    if (!on) return;
+    const t = window.setTimeout(() => setOn(performance.now() < until.current), Math.max(100, until.current - performance.now() + 20));
+    return () => window.clearTimeout(t);
+  });
+  return on || want;
+}
+
 /** Bottom status bar. SETTINGS → SYSTEM can hide the monitor; critical alerts (engine offline,
  *  audio restarting, XRUN, DSP overload) always stay visible. */
 function StatusBar({ keyboard, onToggleKeyboard, mapMode, onToggleMap }:
@@ -55,7 +74,14 @@ function StatusBar({ keyboard, onToggleKeyboard, mapMode, onToggleMap }:
   const { statusBar } = useUiPrefs();
   const online = connection === 'online';
   // v32.4 DSP load: render time / buffer time. Amber from 70 % average, red when a peak passes 90 %.
-  const dspClass = dspPeak >= .9 ? ' is-bad' : dsp >= .7 ? ' is-warn' : '';
+  // v52: the engine's peak decays slowly (x0.997 per callback), so one slow callback can keep it
+  // above 90 % for 1-3 s. Critical = average >= 85 % for 2 s, or the peak held >= 90 % for 5 s;
+  // once shown it stays 8 s. Real dropouts still appear at once through XRUN.
+  const avgBad = useSustained(dsp >= .85);
+  const peakBad = useSustained(dspPeak >= .9, 5000);
+  const dspWarn = useSustained(dsp >= .7);
+  const dspBad = avgBad || peakBad;
+  const dspClass = dspBad ? ' is-bad' : dspWarn ? ' is-warn' : '';
   const engine = (
     <span className={`statusbar__item${online ? ' is-ok' : connection === 'connecting' ? ' is-warn' : ' is-bad'}`}
       title={online ? 'Motor de audio conectado' : 'Motor desconectado: modo edición'}>
@@ -76,10 +102,10 @@ function StatusBar({ keyboard, onToggleKeyboard, mapMode, onToggleMap }:
   );
   const restarting = recovering && <span className="statusbar__item is-bad" title="La salida de audio se detuvo; el motor la está reabriendo">AUDIO REINTENTANDO…</span>;
   if (!statusBar) {
-    const critical = !online || recovering || underflows > 0 || dspPeak >= .9;
+    const critical = !online || recovering || underflows > 0 || dspBad;
     return critical ? (
       <div className="statusbar statusbar--critical" role="status">
-        {!online && engine}{restarting}{underflows > 0 && xrun}{dspPeak >= .9 && dspItem}
+        {!online && engine}{restarting}{underflows > 0 && xrun}{dspBad && dspItem}
       </div>
     ) : null;
   }
@@ -126,6 +152,7 @@ function Tempo() {
   const taps = useRef<number[]>([]);
   const [draft, setDraft] = useState<string | null>(null);
   const [flash, setFlash] = useState(0);
+  const extOn = useEngine(s => s?.midiClockSync ?? false);
   const tap = () => {
     setFlash(f => f + 1);
     const now = performance.now();
@@ -141,19 +168,38 @@ function Tempo() {
     if (draft !== null) { const n = Number(draft); if (draft.trim() && Number.isFinite(n)) set(Math.min(300, Math.max(30, n))); }
     setDraft(null);
   };
+  const nudge = (e: React.MouseEvent, dir: 1 | -1) => {
+    if (value === undefined) return;
+    set(Math.min(300, Math.max(30, Math.round(value) + dir * (e.shiftKey ? 10 : 1))));
+  };
+  const bpm = value === undefined ? 120 : Math.min(300, Math.max(30, value));
   return (
-    // v43: one flat unit — value (typed) · source (INT / EXT clock) · TAP. Same parameter and actions.
-    <div className="tempo" role="group" aria-label="Tempo global" {...mapAttrs}>
-      <label className="tempo__field" title="Tempo global: escribe el valor y pulsa Enter">
-        <span key={flash} className={`tempo__beat${flash ? ' is-flash' : ''}`} aria-hidden="true" />
-        <input className="tempo__input" inputMode="numeric" aria-label="Tempo en BPM"
-          value={draft ?? (value === undefined ? '' : String(Math.round(value)))}
-          onChange={e => setDraft(e.target.value)} onBlur={commit}
-          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setDraft(null); }} />
-        <span className="tempo__unit">BPM</span>
+    // v51: tempo module of a hardware unit — [−] [LCD: TEMPO · INT/EXT, value, beat LED] [+] and
+    // a column with TAP and EXT. Same parameter and actions (typed value, TAP, MIDI clock).
+    <div className={`tempo${extOn ? ' is-ext' : ''}`} role="group" aria-label="Tempo global" {...mapAttrs}>
+      <button type="button" className="tempo__step" onClick={e => nudge(e, -1)} aria-label="Bajar el tempo 1 BPM"
+        title="−1 BPM (Shift: −10)" disabled={extOn}>−</button>
+      <label className="tempo__lcd" title="Tempo global: escribe el valor y pulsa Enter">
+        <span className="tempo__head">
+          <span key={flash} className={`tempo__beat${flash ? ' is-flash' : ''}`} aria-hidden="true"
+            style={{ '--beat': `${(60 / bpm).toFixed(3)}s` } as React.CSSProperties} />
+          <span className="tempo__label">TEMPO</span>
+          <span className="tempo__src">{extOn ? 'EXT' : 'INT'}</span>
+        </span>
+        <span className="tempo__readout">
+          <input className="tempo__input" inputMode="numeric" aria-label="Tempo en BPM"
+            value={draft ?? (value === undefined ? '' : String(Math.round(value)))}
+            onChange={e => setDraft(e.target.value)} onBlur={commit}
+            onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setDraft(null); }} />
+          <span className="tempo__unit">BPM</span>
+        </span>
       </label>
-      <ClockSwitch />
-      <button type="button" className="tempo__btn tempo__tap" onClick={tap} title="Pulsa al ritmo (2 o más toques) para fijar el tempo">TAP</button>
+      <button type="button" className="tempo__step" onClick={e => nudge(e, 1)} aria-label="Subir el tempo 1 BPM"
+        title="+1 BPM (Shift: +10)" disabled={extOn}>+</button>
+      <span className="tempo__keys">
+        <button type="button" className="tempo__btn tempo__tap" onClick={tap} title="Pulsa al ritmo (2 o más toques) para fijar el tempo">TAP</button>
+        <ClockSwitch />
+      </span>
     </div>
   );
 }

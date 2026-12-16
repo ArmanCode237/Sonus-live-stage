@@ -531,3 +531,62 @@
 .console .view--synth-rack .srk-global__knobs .knob__value { font-size: 8.5px; padding: 1px 2px; }
 .console .view--synth-rack .srk-side .mod-bar { flex: 1 1 auto; gap: 4px; align-content: space-evenly; }
 .console .view--synth-rack .srk-side .mod-rail__chip { min-height: 19px; padding: 1px 5px; font-size: 9px; gap: 4px; }
+
+/* ───────── v52 FUENTE · FILTROS · AMP: FUENTE arriba a todo el ancho (mitad superior);
+   FILTROS y AMPLIFICADOR lado a lado abajo (mitad inferior). Cada bloque se reparte en
+   horizontal para aprovechar el ancho: FUENTE = pantalla | grupos; FILTROS = tipo, pantalla y
+   knobs | envolvente; AMPLIFICADOR = gráfica y motor | faders y knobs. ───────── */
+.console .view--synth-rack .srk-sound {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+.console .view--synth-rack .srk-sound > .srk-col--source { grid-column: 1 / -1; grid-row: 1; }
+.console .view--synth-rack .srk-sound > .srk-col--filter { grid-column: 1; grid-row: 2; }
+.console .view--synth-rack .srk-sound > .srk-col--amp { grid-column: 2; grid-row: 2; }
+.console .view--synth-rack .srk-sound .srk-col__body { overflow: hidden; }
+
+/* FUENTE · OSC A: pantalla a la izquierda, grupos a la derecha. */
+.console .view--synth-rack .srk-sound .srk-col__body > .synth-osc__body {
+  display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.25fr); grid-template-rows: minmax(0, 1fr); gap: 8px;
+}
+.console .view--synth-rack .srk-sound .synth-osc__body > .synth-screen { grid-column: 1; grid-row: 1; min-height: 0; height: auto; }
+.console .view--synth-rack .srk-sound .synth-osc__body > .osc-clusters {
+  grid-column: 2; grid-row: 1; align-self: stretch; align-content: space-evenly;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+.console .view--synth-rack .srk-sound .osc-cluster > .knobs { justify-content: space-around; flex-wrap: nowrap; }
+/* OSC B · C y UNISON a lo ancho. */
+.console .view--synth-rack .srk-sound .srk-col__body > .osc-slots { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.console .view--synth-rack .srk-sound .osc-slots > .group { margin: 0; }
+.console .view--synth-rack .srk-sound .osc-cluster--unison > .knobs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+/* FILTROS: tipo + pantalla + knobs | envolvente del filtro. */
+.console .view--synth-rack .srk-sound .srk-col__body > .filter-card {
+  display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px 8px;
+}
+.console .view--synth-rack .srk-sound .filter-env .srk-env__ctl { gap: 6px; justify-content: center; }
+.console .view--synth-rack .srk-sound .filter-env .srk-env__ctl .env-card__extra { flex: none; padding-left: 6px; }
+.console .view--synth-rack .srk-sound .filter-env .env-faders { gap: 2px; }
+.console .view--synth-rack .srk-sound .filter-env .env-faders .fader__body { padding: 4px 7px; }
+@media (max-width: 1100px) {
+  .console .view--synth-rack .srk-sound .srk-col__body > .synth-osc__body { grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); }
+  .console .view--synth-rack .srk-sound .synth-osc__body > .osc-clusters { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px; align-content: center; }
+  .console .view--synth-rack .srk-sound .osc-cluster { padding: 3px 5px 4px; }
+}
+.console .view--synth-rack .srk-sound .filter-card > .filter-picker { grid-column: 1; grid-row: 1; }
+.console .view--synth-rack .srk-sound .filter-card > .synth-screen { grid-column: 1; grid-row: 2; min-height: 0; height: auto; }
+.console .view--synth-rack .srk-sound .filter-card > .knobs { grid-column: 1; grid-row: 3; justify-content: center; gap: 3px 4px; }
+.console .view--synth-rack .srk-sound .filter-card > .filter-env { grid-column: 2; grid-row: 1 / -1; grid-template-rows: auto minmax(30px, 1fr) auto auto; }
+.console .view--synth-rack .srk-sound .filter-card > :not(.synth-screen):not(.filter-picker):not(.knobs):not(.filter-env) { grid-column: 1 / -1; }
+
+/* AMPLIFICADOR: gráfica y motor | faders y knobs. */
+.console .view--synth-rack .srk-sound .srk-col__body > .amp-body {
+  display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 6px 10px;
+}
+.console .view--synth-rack .srk-sound .amp-body > .env-graph { grid-column: 1; grid-row: 1; min-height: 0; height: auto; }
+.console .view--synth-rack .srk-sound .amp-body > .env-engine { grid-column: 1 / -1; grid-row: 2; }
+.console .view--synth-rack .srk-sound .amp-body > .srk-env__ctl { grid-column: 2; grid-row: 1; align-content: center; min-width: 0; }
+/* FILTRO 2 · SHAPER: los dos grupos lado a lado. */
+.console .view--synth-rack .srk-sound .srk-col__body > .filter-block { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.console .view--synth-rack .srk-sound .filter-block > .group { margin: 0; min-width: 0; }
+.console .view--synth-rack .srk-sound .filter-block .hint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 9px; line-height: 1.25; }
+

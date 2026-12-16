@@ -1,5 +1,51 @@
 # CHANGELOG UI
 
+## v53 — Drawbars estilizadas
+
+- ORGAN y PERFORM: ranura fina hundida (surco de 4 px; el área táctil mantiene su ancho), varilla cromada delgada y tapas tipo *tip* de órgano (redondeadas, brillo lateral y línea grabada) en marrón/blanco/negro.
+- Escala 0-8 en mono pequeña: los números activos se aclaran y el nivel actual se marca en el acento azul.
+- Pozo con gradiente suave y separador tras 5⅓' (subarmónicos | resto); lectura como chip redondeado.
+- La altura de la tapa es la variable CSS `--db-cap` (30 px ORGAN, 20 px PERFORM); `controls.tsx` la usa para posicionar tapa y varilla. Corrige que en PERFORM la tapa de 18 px no llegara al fondo (la fórmula restaba 28 px fijos).
+- Estilos en `pigments-v51.css` (sección v53), solo presentación.
+
+## v52 — FUENTE arriba a todo el ancho y aviso DSP sin parpadeo
+
+- **SYNTH · FUENTE · FILTROS · AMP** (`styles/synth-rack.css`, bloque v52): la página pasa de tres columnas a dos mitades.
+  - **Mitad superior: FUENTE** a todo el ancho; OSC A = pantalla del oscilador a la izquierda y los grupos (MEZCLA, PULSO, AFINACIÓN…) a la derecha; OSC B · C en tres columnas (mezcla, B, C); UNISON con los 6 knobs en una fila.
+  - **Mitad inferior: FILTROS | AMPLIFICADOR** lado a lado. FILTROS = tipo, pantalla y knobs a la izquierda, envolvente del filtro a la derecha; FILTRO 2 y WAVESHAPER lado a lado. AMPLIFICADOR = gráfica a la izquierda, faders A D S R y knobs a la derecha, MOTOR · ENV AMP debajo a todo el ancho.
+  - Sin scroll a 960×600, 1280×720 y 1920×1080 en OSC A, OSC B · C, UNISON, FILTRO 1 y FILTRO 2.
+- **Aviso DSP** (`layout/Shell.tsx`): con la barra de estado oculta, la barra crítica inferior aparecía y desaparecía con cada pico momentáneo de carga (el pico del motor decae despacio y un solo callback lento lo mantiene por encima del 90 % 1-3 s). Ahora solo aparece si la carga media se mantiene ≥ 85 % durante 2 s o el pico ≥ 90 % durante 5 s, y una vez visible se queda 8 s. Los cortes reales siguen avisándose al instante con XRUN. El color ámbar / rojo de DSP en la barra de estado sigue la misma regla.
+- **Validado** (instancia de prueba, perfil scratch): `tsc -b`, `npm test` 65/65, `layout-audit` 450/450, `v323-smoke` 17/18 (el fallo antiguo); con la barra de estado oculta, 10 s sin que aparezca la barra crítica (carga de la máquina de prueba ≈ 1 %: los picos del equipo del usuario no se reprodujeron aquí).
+
+## v51 — Acento azul, lenguaje de editor moderno, tempo y medidor MASTER
+
+- **Análisis de la referencia (editor de sintetizador moderno, tipo Pigments):**
+  - paneles gris grafito planos, separados por huecos y cambios de tono, sin biseles marcados;
+  - knobs con tapa mate grande y arco de valor fino separado de la tapa; jerarquía: tapa clara para el parámetro principal de cada bloque, tapa oscura para el resto;
+  - lecturas como «chips» redondeados con el valor en color; etiquetas claras bajo el knob;
+  - cabeceras de sección con encendido y selector ‹ ›; pestañas de categoría con barra de color superior; banda de fuentes de modulación con color por categoría (ya existía en la columna MODULACIÓN);
+  - un solo acento frío (azul / cian) para valores, arcos y selección.
+- **Rojo → azul** (`styles/theme.css`, `styles/studio-redesign.css`, `styles/components.css`, `styles/views.css`): chasis azul profundo en STAGE; selecciones, LEDs, programa activo, capa seleccionada, módulo encendido, barras de progreso y acento general en azul, en STAGE y STUDIO. El rojo queda solo para peligro (PANIC, borrar) y para el clip de los medidores. Las tokens `--red` / `--red-hi` conservan el nombre pero ahora son azules.
+- **Knobs, lecturas y pestañas** (`styles/pigments-v51.css`): arco fino azul / color de sección, tapa clara en el primer knob de cada grupo y en los volúmenes de cabecera, oscura en los demás; lecturas en chip redondeado; pestañas (también las del SYNTH) con barra de color superior.
+- **Teclas de programa:** teselas planas con el número arriba, el nombre en dos líneas y una barra inferior que se enciende (azul activo, ámbar parpadeante en STORE, cian al cargar). `Programs.tsx` conserva `.pad__text`.
+- **Tempo global** (`layout/Shell.tsx`): nuevo módulo `[−] [LCD: TEMPO · INT/EXT, valor, LED que late al tempo] [+] [TAP / EXT]`. − / + cambian 1 BPM (Shift: 10) y se desactivan con MIDI Clock externo. Se sigue pudiendo escribir el valor y usar TAP.
+- **Medidor MASTER** (`ui/controls.tsx` `Meter`): el degradado verde → ámbar → rojo se estiraba sobre la parte encendida, así que con nivel bajo el final se veía amarillo y rojo. Ahora usa la misma escala fija de dBFS que los demás medidores (−48…+6 dB: verde hasta −12, ámbar hasta −3, rojo por encima). Comprobado con una nota suave: solo verde.
+- **Validado** (instancia de prueba, perfil scratch): `tsc -b`, `npm test` 65/65, `layout-audit` 450/450 (STAGE y STUDIO), `v323-smoke` 17/18 (el fallo antiguo); capturas de PERFORM, PIANO, SYNTH, ORGAN, FX y PERFORM en STUDIO.
+
+## v50 — Frontal de hardware (análisis de referencias)
+
+- **Análisis de las referencias** (cuatro interfaces de sintetizador y efectos):
+  - *Editor de software oscuro (tipo Massive X):* gris carbón mate, separadores de 1 px, knobs pequeños de tapa clara con puntero oscuro y el color reservado para el estado y la modulación.
+  - *Editor de software oscuro (tipo Pigments):* jerarquía con dos tipos de knob (tapa clara = parámetro principal; tapa oscura + arco de color = secundario o modulado), cabeceras de sección con botón de encendido, pestañas con color por categoría y banda de fuentes de modulación con mini-pantallas.
+  - *Rack de pedales y amplificadores (tipo Mixbox):* cada módulo con su propio frontal (material, color, serigrafía), knobs físicos y realismo táctil.
+  - *Emulación de hardware (tipo Synthage):* chasis negro, knobs con anillo de LEDs segmentado, teclas de goma retroiluminadas (gris apagadas, color encendidas), LCD central y pulsadores numéricos de programa.
+  - **Lo que se aplica** (la app debe emular un sintetizador real): encoders con anillo de LEDs, tapas de aluminio claro (legibles como en los editores), teclas de goma retroiluminadas y pulsadores de programa con tira de nombre. Se mantienen el chasis, las pantallas LCD/OLED y los colores de sección existentes.
+- **Knobs** (`ui/Knob.tsx`, `styles/hardware-v50.css`): encoder con anillo de 21 LEDs segmentados en el color de la sección, falda de goma moleteada y tapa de aluminio claro con muesca oscura. Misma interacción.
+- **Teclas** (botones, pestañas, segmentados, interruptores): goma gris neutra; encendida, la tecla se retroilumina en el color de la sección (antes, solo borde de color).
+- **Teclas de programa (PROGRAM MEMORY):** pulsador cuadrado de goma con el número, que se retroilumina en el programa activo (ámbar parpadeante en STORE, cian al cargar), y a su lado una tira de nombre tipo LCD de dos líneas (`Programs.tsx`: el nombre va en `.pad__text`).
+- **Paneles:** frontal con luz superior y sombra inferior; títulos con más espaciado (serigrafía).
+- **Validado** (instancia de prueba, perfil scratch): `tsc -b`, `npm test` 65/65, `layout-audit` 450/450 (STAGE y STUDIO), `v323-smoke` 17/18 (el fallo antiguo); capturas de PERFORM (también en STORE), PIANO, SYNTH, ORGAN y FX.
+
 ## v49 — Acabado de instrumento, dos tipografías y centrado
 
 - **Tipografías** (`styles/theme.css`, `styles/fonts.css`, `styles/pro-console.css`, `ui/EqScreen.tsx`): solo **Barlow Semi Condensed** (interfaz y frases) y **JetBrains Mono** (valores, LCD, OLED). Se quitan Barlow de ancho normal (textos de ayuda), Cascadia Mono (nombre del programa y voces DX7) y la monoespaciada del sistema en la pantalla del EQ. Comprobado en las 8 vistas: solo esas dos familias en texto visible.

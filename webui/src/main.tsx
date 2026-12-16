@@ -22,6 +22,8 @@ import './styles/synth-rack.css';
 import './styles/perform-v46.css';
 import './styles/ui-fixes-v46.css';
 import './styles/instrument-v49.css';
+import './styles/hardware-v50.css';
+import './styles/pigments-v51.css';
 
 applyTheme();
 installUiZoom(); // escala (nativa o CSS) antes del primer pintado

@@ -1,0 +1,64 @@
+/* v50 · FRONTAL DE HARDWARE
+   La consola imita el panel de un sintetizador real (análisis de referencias en CHANGELOG_UI v50):
+     knobs     encoder con anillo de 21 LEDs segmentados en el color de la sección, falda de goma
+               moleteada y tapa de aluminio claro con muesca oscura (Knob.tsx dibuja anillo, tapa y muesca);
+     teclas    goma gris neutra; encendida = retroiluminada en el color de la sección;
+     programas pulsador cuadrado retroiluminado con el número + tira de nombre tipo LCD;
+     paneles   frontal con luz superior, sombra inferior y serigrafía de títulos.
+   Se carga después de instrument-v49.css y solo cambia presentación (sin !important). */
+
+/* Fuera de .console el anillo y la tapa nuevos no se dibujan (el acabado antiguo sigue igual). */
+.knob__segs, .knob__metal, .knob__notch { display: none; }
+/* v51: knobs y teclas de programa pasan a pigments-v51.css; aquí quedan las teclas de goma y los paneles. */
+
+.console {
+  /* Goma gris neutra (como las teclas de un teclado de escenario). */
+  --key-top: #3a3e44;
+  --key-bot: #26292e;
+  --key-edge: #0b0c0e;
+  --key-hi: #ffffff24;
+  --key-hover-top: #454a51;
+  --key-hover-bot: #2e3237;
+  --key-press: #1f2226;
+  --led-pill-off: #121417;
+  --backlit: var(--ctl-on);
+}
+
+/* 1 · KNOBS: sustituido en v51 (styles/pigments-v51.css). */
+
+/* ───────────── 2 · TECLAS DE GOMA RETROILUMINADAS ───────────── */
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn),
+.console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn),
+.console :is(.tabs__tab, .subnav__item, .segmented__item),
+.console :is(.led-switch, .rubber) {
+  border-radius: 5px;
+  box-shadow: inset 0 1px 0 var(--key-hi), inset 0 -2px 0 #0000004d, 0 1px 0 #000, 0 2px 3px #0007;
+}
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn):active:not(:disabled),
+.console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn):active:not(:disabled),
+.console :is(.tabs__tab, .subnav__item, .segmented__item):active:not(:disabled),
+.console :is(.led-switch, .rubber):active:not(:disabled) {
+  box-shadow: inset 0 2px 3px #000c, 0 0 0 #000;
+}
+/* Encendida: la luz sale de dentro de la goma (no es un borde de color). */
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active,
+.console .btn:not(.hwbtn).is-active,
+.console :is(.tabs__tab, .subnav__item, .segmented__item).is-active {
+  background:
+    radial-gradient(120% 90% at 50% 35%, color-mix(in srgb, var(--backlit) 62%, #fff 6%) 0%, color-mix(in srgb, var(--backlit) 40%, #16181b) 70%, color-mix(in srgb, var(--backlit) 26%, #101214) 100%);
+  border-color: color-mix(in srgb, var(--backlit) 45%, #000);
+  box-shadow: inset 0 1px 0 #ffffff40, inset 0 -2px 0 #0000004d, 0 1px 0 #000, 0 0 10px color-mix(in srgb, var(--backlit) 45%, transparent);
+  color: #fff; text-shadow: 0 1px 1px #0008;
+}
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active .hwbtn__label { text-shadow: 0 1px 1px #0008; }
+/* Las pestañas del deck conservan su barra inferior: la tecla se ilumina y la barra marca la página. */
+.console .tabs__tab.is-active { box-shadow: inset 0 1px 0 #ffffff40, inset 0 -2px 0 var(--backlit), 0 0 10px color-mix(in srgb, var(--backlit) 40%, transparent); }
+
+/* 3 · TECLAS DE PROGRAMA: sustituido en v51 (styles/pigments-v51.css). */
+
+/* ───────────── 4 · PANELES: frontal con serigrafía ───────────── */
+.console .panel--section { box-shadow: inset 0 1px 0 #ffffff14, inset 0 -1px 0 #0000006b, 0 2px 0 #00000059, 0 4px 10px #00000040; }
+.console .panel__title { letter-spacing: .12em; }
+.console .group > legend { letter-spacing: .12em; }
+
+

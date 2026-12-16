@@ -161,6 +161,32 @@ Sustituye el acabado plano de 7c (que seguía siendo la base de geometría) por 
 - **Teclas de programa** (`.pad`): relieve con tira de luz superior de 3 px: color de la sección (activa), ámbar (guardar) o cian (cargando).
 - **Centrado:** en PIANO, ORGAN, FX y PERFORM la última fila de knobs de un recuadro queda centrada; en SYNTH · AMPLIFICADOR faders y knobs forman un bloque centrado (knobs en una fila bajo los faders, separados por una línea).
 
+## 7e. Frontal de hardware (`styles/hardware-v50.css`, v50)
+
+Se carga después de 7d y cambia el lenguaje a «sintetizador real»:
+
+- **Knob = encoder:** anillo `.knob__segs` de 21 segmentos (`.knob__seg.is-lit` en `--ctl-on`), falda `#knob-body` moleteada, tapa `.knob__metal` (`#knob-metal`, aluminio claro) y muesca `.knob__notch`. El arco, el halo, la escala y el puntero de 7d quedan ocultos. Fuera de `.console` el anillo y la tapa no se dibujan.
+- **Teclas de goma:** `--key-*` en gris neutro; encendida = retroiluminación radial en `--backlit` (= `--ctl-on`) con brillo exterior. Las pestañas conservan la barra inferior de página.
+- **Pulsador de programa:** `.pad` es una bahía hundida con rejilla `[pulsador 44 px][tira de nombre]`; `.pad__number` es el pulsador (retroiluminado en `.is-active`, ámbar en STORE, cian al cargar) y `.pad__name > .pad__text` la tira LCD (2 líneas).
+- **Paneles:** `.panel--section` con luz superior y sombra inferior; títulos y leyendas con `letter-spacing: .12em`.
+
+## 7f. Editor moderno y acento azul (`styles/pigments-v51.css`, v51)
+
+- **Acento:** `--ctl-accent: #3d9bff`, `--studio-accent: #4aa3ff`; en `theme.css` el chasis STAGE es azul (`--chassis #1b4380`) y `--led`, `--select-*`, `--red*` son azules. Rojo solo para peligro y clip.
+- **Knob:** sin anillo de LEDs (7e); `.knob__track` (r 34, 2,6) + `.knob__arc` (3) separados de la tapa; sombra `.knob__skirt` (r 27,5 vía CSS `r`); tapa oscura `.knob__cap` (r 25) por defecto y tapa clara `.knob__metal` en `.knobs > .knob:first-child` y `.head-vol .knob`.
+- **Lecturas:** `.knob__value` en chip redondeado (radio 9 px) con el valor tintado del color de sección.
+- **Pestañas:** `.tabs__tab` / `.srk-tab` planas con barra superior de 2 px (activa = color de sección).
+- **Programa:** tesela `.pad` plana; `.pad__number` pequeño arriba, `.pad__name > .pad__text` (2 líneas) y barra inferior `::after` que se enciende.
+- **Tempo:** `.tempo` = `.tempo__step` (−) · `.tempo__lcd` (`.tempo__head` con `.tempo__beat` que late a `--beat` = 60/BPM s, `.tempo__src` INT/EXT; `.tempo__readout`) · `.tempo__step` (+) · `.tempo__keys` (TAP, EXT).
+- **Medidores:** todos en escala fija de dBFS (−48…+6); el degradado pertenece a la escala, nunca a la parte encendida.
+
+### 7g. Drawbars (v53)
+
+- Ranura: surco de 4 px dibujado con `.fader__track::before`; la pista conserva 20 px (16 px en PERFORM) como área táctil.
+- Varilla cromada de 4 px; tapa *tip* de altura `--db-cap` (30 px / 20 px), sin borde, con brillo lateral (`::before`) y línea grabada (`::after`).
+- Escala 0-8: 7.5 px mono, activos `#ffffff8c`, nivel actual en `--ctl-accent`.
+- Cambiar la altura de la tapa solo con `--db-cap`: la posición en `FaderView` depende de ella.
+
 ## 8. Pendiente de consolidar
 
 - La apariencia de los controles ya vive solo en `controls.css`, pero las reglas antiguas (`pro-console`, `stage-buttons`, `perform-polish`, `hardware-finish`) siguen cargándose debajo.
