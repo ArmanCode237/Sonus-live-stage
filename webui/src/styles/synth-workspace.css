@@ -405,3 +405,263 @@
 .wt-picker > .field { flex: 1 1 auto; min-width: 0; }
 .wt-picker > .btn { flex: none; }
 .synth-screen.is-draggable { cursor: ns-resize; touch-action: none; }
+
+/* ====================================================================== v41 SYNTH digital workspace
+   Visual only (ADVANCED SYNTH UI REDESIGN). Modern soft-synth principles — flat dark surfaces,
+   continuous value arcs, big OLED screens, one modulation bar — without copying any product.
+   Scoped to the SYNTH page: Piano / Organ / Perform / FX keep the hardware finish.
+   Layout: patch bar · layer tabs (A–D) · GLOBAL column | layer editor
+           (OSCILADOR + FILTRO 1 / envelopes / MOD bar + contextual deck). */
+.view--synth-v324 {
+  --syn-bg: color-mix(in srgb, var(--inset, #0d0f11) 88%, #000);
+  --syn-card: color-mix(in srgb, var(--surface-1, #1b1e22) 82%, #000);
+  --syn-card-2: color-mix(in srgb, var(--surface-1, #1b1e22) 92%, #fff 2%);
+  --syn-well: color-mix(in srgb, var(--inset, #0d0f11) 70%, #000);
+  --syn-edge: color-mix(in srgb, var(--line, #2c3136) 85%, transparent);
+  --syn-edge-hi: var(--line-hi, #4a5056);
+  --syn-text: var(--text, #e8eaec);
+  --syn-muted: var(--muted, #8b939b);
+  --syn-accent: var(--cyan, #4fc3e8);
+  --syn-track: color-mix(in srgb, var(--line-hi, #4a5056) 55%, #000);
+  padding-inline: 0; background: none; border-radius: 0; }
+:root[data-theme="studio"] .view--synth-v324 { --syn-card: color-mix(in srgb, var(--surface-1, #1b2230) 90%, #000); --syn-track: color-mix(in srgb, var(--line-hi, #4a5566) 60%, #000); }
+
+/* ---- cards: flat panels, a thin stage-coloured top edge, plain legends (no plates, no screws) */
+.view--synth-v324 .group { background: var(--syn-card); background-blend-mode: normal; border: 1px solid var(--syn-edge); border-radius: 8px; box-shadow: none; }
+.view--synth-v324 .synth-editor .group[data-stage] { border-top-color: color-mix(in srgb, var(--stage) 75%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--stage) 55%, transparent); }
+.view--synth-v324 .synth-editor .group[data-stage]::after { display: none; }
+.view--synth-v324 .group > legend { padding: 0 6px; margin-left: 2px; background: none; border: 0; box-shadow: none; text-shadow: none;
+  font: 800 10.5px/1.2 var(--font); letter-spacing: .16em; color: var(--label); }
+.view--synth-v324 .synth-editor .group[data-stage] > legend { color: color-mix(in srgb, var(--stage) 70%, #fff); letter-spacing: .16em; }
+.view--synth-v324 .group > legend .stage-badge { width: 15px; height: 15px; border-radius: 4px; }
+.view--synth-v324 .osc-cluster { border-left-color: var(--syn-edge); }
+.view--synth-v324 .osc-cluster__title::after { background: color-mix(in srgb, var(--stage, #ffb02e) 25%, var(--syn-edge)); }
+
+/* ---- knobs: continuous value arc + separate modulation ring, flat cap, pointer line.
+   The base value is the solid arc (r 33); modulation ranges stay outside it (r 38.6). */
+.view--synth-v324 .knob__ring, .view--synth-v324 .knob__rim, .view--synth-v324 .knob__grip, .view--synth-v324 .knob__sheen { display: none; }
+.view--synth-v324 .knob__svg { filter: none; }
+.view--synth-v324 .knob__track, .view--synth-v324 .knob__arc { display: inline; fill: none; stroke-width: 5; stroke-linecap: round; }
+.view--synth-v324 .knob__track { stroke: var(--syn-track); }
+.view--synth-v324 .knob__arc { stroke: var(--stage, var(--syn-accent)); }
+.view--synth-v324 .knob__skirt { fill: var(--syn-card-2); stroke: color-mix(in srgb, var(--syn-edge-hi) 70%, #000); stroke-width: 1; }
+.view--synth-v324 .knob__cap { fill: color-mix(in srgb, var(--syn-card-2) 80%, #fff 6%); stroke: none; }
+.view--synth-v324 .knob__pointer { stroke: var(--syn-text); stroke-width: 3; stroke-linecap: round; filter: none; }
+.view--synth-v324 .knob__mod { stroke-width: 3; filter: none; opacity: 1; }
+.view--synth-v324 .knob__svg:hover .knob__skirt { stroke: var(--stage, var(--syn-accent)); }
+.view--synth-v324 .knob__svg:focus-visible { outline: 2px solid var(--syn-accent); outline-offset: 1px; border-radius: 50%; }
+.view--synth-v324 .knob.is-disabled .knob__arc { stroke: var(--syn-muted); }
+.view--synth-v324 .knob__value { background: var(--syn-well); border-color: transparent; box-shadow: none; }
+.view--synth-v324 .knob__label { color: color-mix(in srgb, var(--label) 85%, var(--syn-text)); }
+/* GLOBAL column + patch bar have no stage: their arcs use the synth accent */
+.view--synth-v324 .syn-global, .view--synth-v324 .patch-bar, .view--synth-v324 .synth-deck { --stage: var(--syn-accent); }
+.view--synth-v324 .mod-rail__macro, .view--synth-v324 .lfo-deck { --stage: #b07cff; }
+
+/* ---- selectors and tabs: flat, the active item filled with the accent */
+.view--synth-v324 :is(.segmented__item, .tabs__tab) { background: var(--syn-well); border: 1px solid var(--syn-edge); box-shadow: none; border-radius: 5px; color: var(--label); }
+.view--synth-v324 :is(.segmented__item, .tabs__tab):hover { color: var(--syn-text); background: var(--syn-card-2); border-color: var(--syn-edge-hi); }
+.view--synth-v324 :is(.segmented__item, .tabs__tab).is-active { color: #fff; background: color-mix(in srgb, var(--stage, var(--syn-accent)) 24%, var(--syn-well));
+  border-color: color-mix(in srgb, var(--stage, var(--syn-accent)) 80%, transparent); }
+.view--synth-v324 .select { background-color: var(--syn-well); border-color: var(--syn-edge); box-shadow: none; }
+.view--synth-v324 .synth-screen { border-color: var(--syn-edge); }
+
+/* ---- patch bar: one compact line (patch · browser · save · INIT · volume) */
+.view--synth-v324 .patch-bar { background: var(--syn-card); border-color: var(--syn-edge); border-radius: 8px; padding: 3px 8px; }
+.patch-bar__spacer { flex: 1 1 auto; min-width: 8px; }
+.view--synth-v324 .patch-bar .head-vol { padding-left: 10px; border-left: 1px solid var(--syn-edge); }
+.view--synth-v324 .init-btn { background: var(--syn-well); border-color: var(--syn-edge); }
+
+/* ---- layer tabs A–D: engine · range · level; the active one joins the editor */
+.view--synth-v324 .layer-tab { background: var(--syn-well); border-color: var(--syn-edge); border-radius: 7px; }
+.view--synth-v324 .layer-tab.is-active { background: var(--syn-card); border-color: var(--syn-accent); box-shadow: inset 0 2px 0 var(--syn-accent); }
+.layer-tab__vol { flex: none; min-width: 2.4em; padding: 1px 4px; text-align: right; font: 700 10.5px/1 var(--mono); color: var(--oled, #7df9e0);
+  background: var(--syn-well, #0008); border-radius: 3px; }
+.layer-tab__info { align-items: center; }
+
+/* ---- GLOBAL column (layers A–D) */
+.view--synth-v324 .syn-global { background: var(--syn-card); border-color: var(--syn-edge); border-radius: 8px; gap: 4px; padding: 7px 7px 8px; }
+.syn-global__head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding-bottom: 5px; margin-bottom: 2px;
+  font: 800 11px/1 var(--font); letter-spacing: .2em; color: var(--syn-text, #e8eaec); border-bottom: 1px solid var(--syn-edge, var(--line)); }
+.syn-global__head > small { font: 700 9px/1 var(--font); letter-spacing: .08em; color: var(--syn-muted, var(--muted)); }
+.syn-global__knobs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 2px; justify-items: center; }
+.syn-global__knobs .knob { min-width: 0; }
+.view--synth-v324 .mod-rail__title { margin-top: 5px; font-size: 9.5px; letter-spacing: .18em; }
+
+/* ---- MOD bar: every source in one row above the deck, grouped LFO · control · per voice */
+.mod-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 5px 8px; border-bottom: 1px solid var(--syn-edge, var(--line)); background: var(--syn-card, var(--surface-1)); }
+.mod-bar__title { flex: none; font: 800 10px/1 var(--font); letter-spacing: .18em; color: var(--label); cursor: help; }
+.mod-bar__group { display: flex; flex-wrap: wrap; gap: 3px; padding-left: 8px; border-left: 1px solid var(--syn-edge, var(--line)); }
+.mod-bar .mod-rail__chip { width: auto; padding: 3px 7px; cursor: grab; }
+.mod-bar .mod-rail__chip:active { cursor: grabbing; }
+.mod-bar .mod-rail__sub { margin-left: 4px; }
+@container console (max-width: 1500px) {
+  .mod-bar { gap: 3px 6px; }
+  .mod-bar__group { gap: 2px; padding-left: 6px; }
+  .mod-bar .mod-rail__sub { display: none; }
+  .mod-bar .mod-rail__chip { padding: 2px 6px; font-size: 9.5px; }
+}
+@container console (max-width: 1400px) {
+  .mod-bar .mod-chip__dot { display: none; }
+}
+.mod-chip.is-mine { border-color: var(--chip); background: color-mix(in srgb, var(--chip) 20%, transparent); }
+
+/* ---- bottom deck: underline tabs */
+.view--synth-v324 .synth-deck { background: var(--syn-card); border-color: var(--syn-edge); border-radius: 8px; }
+.view--synth-v324 .synth-deck__tabs { gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--syn-edge); }
+.view--synth-v324 .synth-deck__tabs .tabs__tab { min-height: 28px; padding: 0 10px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  font-size: 10.5px; letter-spacing: .1em; }
+.view--synth-v324 .synth-deck__tabs .tabs__tab.is-active { background: none; color: #fff; border-bottom-color: var(--syn-accent); }
+.view--synth-v324 .synth-deck__expand { background: var(--syn-well); border-color: var(--syn-edge); }
+.view--synth-v324 .synth-deck__body .group { background: var(--syn-card-2); }
+
+/* ---- row 1: OSCILADOR (wide) + FILTRO 1 */
+.view--synth-v324 .synth-source.synth-source--main { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); }
+.view--synth-v324 .synth-card--osc { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px; align-items: stretch; }
+.synth-osc__head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; min-width: 0; }
+.synth-osc__head > .segmented { flex: none; display: grid; grid-template-columns: repeat(4, auto); gap: 3px; }
+.synth-osc__head > .segmented .segmented__item { min-height: 24px; padding: 0 9px; font-size: 10.5px; letter-spacing: .05em; white-space: nowrap; }
+.synth-osc__pickers { flex: 1 1 260px; display: flex; align-items: flex-end; gap: 6px 8px; min-width: 0; }
+.synth-osc__pickers > * { flex: 1 1 0; min-width: 0; }
+.synth-osc__pickers .field__label { font-size: 9.5px; }
+.synth-osc__pickers .select { width: 100%; min-width: 0; }
+.synth-osc__head > .synth-card__hint { flex: 1 1 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
+.synth-osc__body { display: grid; grid-template-columns: minmax(200px, 1fr) auto; gap: 8px 12px; min-height: 0; align-items: stretch; }
+.synth-card--osc-solo .synth-osc__body { grid-template-columns: minmax(0, 1fr); }
+.synth-osc__body > .synth-screen { min-height: 92px; }
+.synth-osc__body > .synth-screen .synth-screen__svg { flex: 1 1 0; height: 0; min-height: 72px; }
+.synth-osc__body > .osc-clusters { align-content: center; }
+/* WAVETABLE: wider oscillator card; POSICIÓN narrow, the two FX clusters stacked select-over-knobs */
+.view--synth-v324 .synth-source.synth-source--main:has(.synth-card--osc-wt) { grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr); }
+.synth-card--osc-wt .synth-osc__body { grid-template-columns: minmax(200px, 1fr) minmax(0, 1.25fr); }
+.synth-card--osc-wt .synth-osc__body > .osc-clusters { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: start; }
+.synth-card--osc-wt .wt-fx__body { flex-wrap: wrap; }
+.synth-card--osc-wt .wt-fx__body > .field { flex: 1 1 100%; }
+.synth-card--osc-wt .wt-fx__body > .knobs { margin-left: auto; }
+.synth-card--osc-wt .osc-cluster { min-width: 0; }
+.view--synth-v324 .synth-screen--wave { box-shadow: inset 0 0 18px #000a; border-color: var(--syn-edge); }
+
+/* FILTRO 1: response screen + type grid, knobs below (DRIVE after the separator) */
+.view--synth-v324 .filter-card > .synth-screen { min-height: 70px; }
+.view--synth-v324 .filter-card > .knobs { flex-wrap: nowrap; justify-content: space-between; gap: 2px 4px; }
+.view--synth-v324 .filter-card > .knobs .knob { min-width: 0; }
+/* long action labels (MT-32 editor) are never cut */
+.view--synth-v324 .mt32e__actions .hwbtn__label, .view--synth-v324 .dx7e .hwbtn__label { max-width: none; }
+
+/* ---- row 2: ENVOLVENTE DE FILTRO · AMPLIFICADOR (bigger graphs, slim pro faders) */
+.view--synth-v324 .synth-editor__row--shape { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+.view--synth-v324 .env-card > .env-graph { height: auto; min-height: 46px; align-self: stretch; contain: size; border-radius: 5px; background: var(--syn-well); }
+.env-graph__grid { stroke: color-mix(in srgb, var(--oled-text, #7df9e0) 10%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.env-graph__node { fill: none; stroke: var(--stage, var(--oled-text, #7df9e0)); stroke-width: 7; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.view--synth-v324 .env-graph__line { stroke: var(--stage, var(--oled-text, #7df9e0)); }
+.view--synth-v324 .env-graph__fill { fill: color-mix(in srgb, var(--stage, #7df9e0) 16%, transparent); }
+.view--synth-v324 .env-card__extra { flex-wrap: wrap; gap: 4px 8px; }
+.view--synth-v324 .env-faders { border-left-color: var(--syn-edge); }
+.view--synth-v324 .env-faders .fader__ladder { display: none; }
+.view--synth-v324 .env-faders .fader--ladder .fader__body { padding: 3px 12px; background: var(--syn-well); box-shadow: none; }
+.view--synth-v324 .env-faders .fader__track { width: 6px; background: var(--syn-track); box-shadow: none; overflow: visible; }
+.view--synth-v324 .env-faders .fader__fill { background: var(--stage); border-radius: 3px; opacity: .9; }
+.view--synth-v324 .env-faders .fader__ticks { display: none; }
+.view--synth-v324 .env-faders .fader--ladder .fader__cap { left: -8px; right: -8px; height: 12px; border-radius: 3px; background: var(--syn-text); border: 0; box-shadow: 0 1px 3px #000c; }
+.view--synth-v324 .env-faders .fader--ladder .fader__cap::after { left: 3px; right: 3px; height: 2px; background: var(--stage); }
+.view--synth-v324 .env-faders .fader__label { color: color-mix(in srgb, var(--stage) 65%, #fff); }
+
+/* ---- decks: LFO screen, sequencer, matrix, inserts in the same flat family */
+.view--synth-v324 .lfo-deck__tab { background: var(--syn-well); border-color: var(--syn-edge); }
+.view--synth-v324 .lfo-deck__tab.is-active { background: color-mix(in srgb, #b07cff 20%, var(--syn-well)); border-color: #b07cff; }
+.view--synth-v324 .lfo-deck .synth-screen__svg { min-height: 60px; }
+.view--synth-v324 .seq-step { background: var(--syn-well); border-color: var(--syn-edge); border-radius: 6px; }
+.view--synth-v324 .seq-step.is-playing { border-color: var(--syn-accent); box-shadow: inset 0 2px 0 var(--syn-accent); }
+.view--synth-v324 .mod-row { border-color: var(--syn-edge); }
+.view--synth-v324 .dx7e__op-toggle { background: var(--syn-well); border-color: var(--syn-edge); }
+.view--synth-v324 .dx7e-field__input { background: var(--syn-well); border-color: var(--syn-edge); }
+
+/* ---- densities */
+@container console (max-width: 1280px) {
+  .view--synth-v324 .synth-source.synth-source--main { grid-template-columns: minmax(0, 1.45fr) minmax(250px, 1fr); }
+  .synth-card--osc-wt .synth-osc__body { grid-template-columns: minmax(150px, .7fr) minmax(0, 1.3fr); }
+  .synth-osc__head > .segmented .segmented__item { padding: 0 6px; font-size: 10px; }
+}
+/* layer tabs on the narrowest canvas (960×600 window = 1280-px canvas at AUTO zoom):
+   engine on its own line, range + level below, nothing truncated */
+@container console (max-width: 1300px) {
+  .layer-tab__main { grid-template-rows: auto auto 4px; row-gap: 2px; padding-block: 3px; }
+  .layer-tab__letter { grid-row: 1 / span 3; }
+  .layer-tab__info { flex-wrap: wrap; row-gap: 2px; }
+  .layer-tab__engine { flex: 1 1 100%; }
+}
+@container console (max-width: 1100px) {
+  .synth-osc__body { grid-template-columns: minmax(150px, 1fr) auto; }
+  .synth-card--osc-wt .synth-osc__body { grid-template-columns: minmax(0, 1fr); }
+  .synth-card--osc-wt .synth-osc__body > .synth-screen { min-height: 70px; }
+}
+@container console (max-height: 820px) {
+  .synth-osc__body > .synth-screen { min-height: 70px; }
+  .synth-osc__body > .synth-screen .synth-screen__svg { min-height: 52px; }
+  .synth-osc__head > .synth-card__hint { display: none; }
+  .wt-fx__hint { display: none; }
+  .mod-bar { padding: 3px 8px; }
+  .view--synth-v324 .synth-deck__tabs .tabs__tab { min-height: 24px; }
+}
+@container console (min-width: 1800px) and (min-height: 1000px) {
+  .synth-osc__body > .synth-screen { min-height: 130px; }
+  .view--synth-v324 .env-card > .env-graph { min-height: 80px; }
+  .view--synth-v324 .lfo-deck .synth-screen__svg { height: 96px; }
+}
+
+/* ====================================================================== v42 SYNTH
+   Module sections moved to the top bar (ModuleTabs), GLOBAL column foldable, preset manager,
+   more air between words and controls. Presentation only. */
+.syn-global__head { align-items: center; gap: 4px; font-size: 10.5px; letter-spacing: .15em; }
+.syn-global__head > span > small { font-size: 8.5px; letter-spacing: .04em; }
+.syn-global__head > span { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.syn-global__head small { white-space: nowrap; }
+.syn-global__fold, .syn-global__unfold { cursor: pointer; color: var(--label); background: var(--syn-well, var(--inset)); border: 1px solid var(--syn-edge, var(--line)); border-radius: 5px; }
+.syn-global__fold { padding: 2px 7px; font: 800 11px/1 var(--font); }
+.syn-global__fold:hover, .syn-global__unfold:hover { color: #fff; border-color: var(--syn-accent, var(--cyan)); }
+.synth-workspace.is-global-folded { grid-template-columns: 34px minmax(0, 1fr); }
+.syn-global.is-folded { padding: 4px; overflow: hidden; }
+.syn-global__unfold { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; height: 100%; padding: 8px 0; font: 800 11px/1 var(--font); }
+.syn-global__vlabel { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: .24em; }
+
+/* air: words never touch (labels, readouts, cluster titles, chips) */
+.view--synth-v324 .synth-editor .knobs { gap: 6px 12px; }
+.view--synth-v324 .osc-cluster .knobs { gap: 4px 10px; }
+.view--synth-v324 .knob { gap: 3px; }
+.view--synth-v324 .knob__label { padding-inline: 2px; white-space: nowrap; }
+.view--synth-v324 .osc-clusters { gap: 8px 18px; }
+.view--synth-v324 .osc-cluster__title { gap: 8px; letter-spacing: .14em; }
+.view--synth-v324 .layer-tab__info { gap: 4px 10px; }
+.view--synth-v324 .patch-bar { gap: 8px; }
+.view--synth-v324 .mod-bar__group { gap: 4px; }
+.view--synth-v324 .synth-card__hint, .view--synth-v324 .hint { letter-spacing: .01em; word-spacing: .08em; }
+
+/* PRESETS del synth (views/synth/PresetManager.tsx): mounted in a dialog (outside the view). */
+.pm { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 14px; min-height: 0; height: min(calc(var(--app-h, 100vh) * .74), 660px); }
+.pm__side { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.pm__card { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
+.pm__title { display: flex; align-items: center; gap: 10px; margin: 0; font: 800 12px/1.2 var(--font); letter-spacing: .16em; color: var(--text); }
+.pm__count { padding: 1px 8px; font: 700 10.5px/1.4 var(--mono); letter-spacing: 0; color: var(--cyan); border: 1px solid color-mix(in srgb, var(--cyan) 40%, transparent); border-radius: 10px; }
+.pm__text { margin: 0; font: 500 11.5px/1.45 var(--font-text, var(--font)); letter-spacing: .01em; color: var(--muted); }
+.pm__text b { color: var(--text); }
+.pm__label { font: 800 9.5px/1.3 var(--font); letter-spacing: .12em; color: var(--label); }
+.pm__new { display: flex; flex-direction: column; gap: 6px; }
+.pm__row { display: flex; gap: 8px; }
+.pm__row .input { flex: 1 1 auto; min-width: 0; }
+.pm__warn { font: 600 10.5px/1.3 var(--font); color: var(--amber, #ffb02e); }
+.pm__init { align-self: flex-start; padding: 7px 12px; font-size: 10.5px; }
+.pm__list { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.pm__bar { display: flex; align-items: center; gap: 12px; }
+.pm__search { flex: 0 1 260px; margin-left: auto; }
+.pm__rows { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
+.pm__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1, #1b1e22); }
+.pm__item.is-loaded { border-color: var(--cyan); box-shadow: inset 3px 0 0 var(--cyan); }
+.pm__info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.pm__name { min-width: 0; font: 700 13px/1.3 var(--font); letter-spacing: .02em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm__meta { flex: 1 1 100%; font: 500 10.5px/1.3 var(--font-text, var(--font)); color: var(--muted); }
+.pm__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.pm__inline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pm__inline .input { flex: 1 1 220px; min-width: 0; }
+.pm__confirm > span { flex: 1 1 240px; font: 600 11px/1.35 var(--font); color: #ffb4b4; }
+@container console (max-width: 1100px) { .pm { grid-template-columns: minmax(0, 1fr); height: auto; } .pm__item { grid-template-columns: minmax(0, 1fr); } .pm__actions { justify-content: flex-start; } }

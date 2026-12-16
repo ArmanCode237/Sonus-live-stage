@@ -1,0 +1,220 @@
+/* v49 · ACABADO DE INSTRUMENTO
+   Sustituye el acabado plano genérico de v43 (controls.css) por un lenguaje propio, el mismo en
+   todas las vistas:
+     knobs    tapa mecanizada con moleteado, escala impresa de 11 marcas, arco de valor con halo
+              y un indicador corto sobre la cara (Knob.tsx dibuja escala, halo e indicador);
+     faders   ranura hundida con escala a los lados, relleno de valor fino y tapa de consola con
+              línea índice blanca;
+     botones  tecla en relieve (luz arriba, sombra abajo) con LED en forma de píldora;
+     programas teclas de programa con tira de luz superior.
+   Solo presentación: no añade handlers ni cambia escalas, y no usa !important.
+   Se carga la última; .console + la misma forma de selector que controls.css gana por orden. */
+
+.console {
+  --key-top: #2a343e;
+  --key-bot: #1a2129;
+  --key-edge: #080b0f;
+  --key-hi: #ffffff1c;
+  --key-hover-top: #33404c;
+  --key-hover-bot: #212a33;
+  --key-press: #151b21;
+  --led-pill-off: #0b0f13;
+}
+
+/* ───────────── 1 · KNOBS ───────────── */
+.console .knob__ring, .console .knob__rim { display: none; }
+.console .knob__svg { filter: none; }
+.console .knob__track { display: inline; fill: none; stroke: #070a0d; stroke-width: 4.2; stroke-linecap: round; }
+.console .knob__halo { fill: none; stroke: var(--ctl-on); stroke-width: 6.5; stroke-linecap: round; opacity: .17; }
+.console .knob__arc { display: inline; fill: none; stroke: color-mix(in srgb, var(--ctl-on) 88%, #fff); stroke-width: 3; stroke-linecap: round; }
+.console .knob__scale { fill: none; stroke: #ffffff3d; stroke-width: 1.1; stroke-linecap: round; }
+.console .knob__skirt { fill: url(#knob-body); stroke: url(#knob-edge); stroke-width: 1.3; }
+.console .knob__grip { display: inline; stroke: #ffffff17; stroke-width: 1.3; stroke-linecap: round; opacity: 1; }
+.console .knob__cap { fill: url(#knob-face); stroke: #06090c; stroke-width: 1.2; }
+.console .knob__sheen { display: inline; fill: url(#knob-sheen); opacity: .45; pointer-events: none; }
+.console .knob__pointer { stroke: #f5f8fa; stroke-width: 2.8; stroke-linecap: round; filter: none; }
+.console .knob__mod { stroke-width: 2.4; }
+.console .knob__svg:hover .knob__skirt { stroke: url(#knob-edge); }
+.console .knob__svg:hover .knob__cap { filter: brightness(1.22); }
+.console .knob__svg:hover .knob__halo { opacity: .28; }
+.console .knob__svg:focus-visible .knob__skirt { stroke: var(--ctl-on); stroke-width: 1.8; }
+.console .knob.is-disabled .knob__arc { stroke: var(--ctl-muted); }
+.console .knob.is-disabled .knob__halo { opacity: 0; }
+/* Etiqueta y lectura centradas bajo el eje del knob. */
+.console .knob { align-items: center; text-align: center; }
+.console .knob__label { font-weight: 700; letter-spacing: .06em; }
+.console .knob__value, .console .fader__value {
+  background: #0a0e12; border: 1px solid #000; box-shadow: inset 0 1px 2px #000a, 0 1px 0 #ffffff0d;
+}
+
+/* ───────────── 2 · FADERS (pista de valor) ───────────── */
+.console .fader--ladder .fader__body,
+.console .view--synth-rack .env-faders .fader--ladder .fader__body {
+  background-color: #10151a;
+  background-image:
+    repeating-linear-gradient(to bottom, #ffffff33 0 1px, transparent 1px 12.5%),
+    repeating-linear-gradient(to bottom, #ffffff33 0 1px, transparent 1px 12.5%);
+  background-size: 4px calc(100% - 14px), 4px calc(100% - 14px);
+  background-position: calc(50% - 8px) 7px, calc(50% + 8px) 7px;
+  background-repeat: no-repeat;
+  border: 1px solid var(--key-edge); box-shadow: inset 0 1px 3px #000b, 0 1px 0 #ffffff0f;
+}
+.console .fader--ladder .fader__track,
+.console .view--synth-rack .env-faders .fader--ladder .fader__track { width: 4px; border-radius: 2px; background: #030507; box-shadow: inset 0 0 0 1px #000, 0 1px 0 #ffffff14; }
+.console .fader--ladder .fader__fill,
+.console .view--synth-rack .env-faders .fader--ladder .fader__fill { opacity: 1; left: 1px; right: 1px; border-radius: 2px; background: var(--ctl-on); box-shadow: 0 0 5px color-mix(in srgb, var(--ctl-on) 55%, transparent); }
+.console .fader--ladder .fader__cap,
+.console .view--synth-rack .env-faders .fader--ladder .fader__cap {
+  left: -9px; right: -9px; height: 14px; border-radius: 3px;
+  background: linear-gradient(180deg, #6b7782 0%, #3b4650 38%, #1e252c 62%, #303a43 100%);
+  border: 1px solid #05070a; box-shadow: inset 0 1px 0 #ffffff45, 0 2px 3px #000c;
+}
+.console .fader--ladder .fader__cap::after,
+.console .view--synth-rack .env-faders .fader--ladder .fader__cap::after { left: 2px; right: 2px; height: 2px; background: #f5f8fa; box-shadow: 0 0 3px #ffffff80; }
+.console .fader--ladder .fader__track:hover .fader__cap { background: linear-gradient(180deg, #7c8994 0%, #47535e 38%, #262e36 62%, #3a454f 100%); }
+.console .fader__label { font-weight: 700; letter-spacing: .06em; }
+/* Drawbars: varilla hundida en ranura, tapas con relieve. */
+.console .fader--drawbar .fader__body { border-color: var(--key-edge); box-shadow: inset 0 1px 3px #000b, 0 1px 0 #ffffff0f; }
+.console .fader--drawbar .fader__cap { border: 1px solid #000a; box-shadow: inset 0 1px 0 #ffffff55, inset 0 -2px 0 #0004, 0 2px 3px #000c; }
+.console .fader--brown .fader__cap { background: linear-gradient(180deg, #a35c35, #7a3f20); }
+.console .fader--white .fader__cap { background: linear-gradient(180deg, #fafaf5, #d2d2ca); }
+.console .fader--black .fader__cap { background: linear-gradient(180deg, #3c4248, #1c2024); }
+
+/* ───────────── 3 · BOTONES: tecla en relieve + LED píldora ───────────── */
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn),
+.console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn),
+.console :is(.tabs__tab, .subnav__item, .segmented__item),
+.console :is(.led-switch, .rubber) {
+  background: linear-gradient(180deg, var(--key-top), var(--key-bot));
+  border: 1px solid var(--key-edge);
+  box-shadow: inset 0 1px 0 var(--key-hi), 0 1px 1px #0009;
+}
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn):hover:not(:disabled),
+.console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn):hover:not(:disabled),
+.console :is(.tabs__tab, .subnav__item, .segmented__item):hover:not(:disabled),
+.console :is(.led-switch, .rubber):hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-bot)); border-color: var(--key-edge);
+}
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn):active:not(:disabled),
+.console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn):active:not(:disabled),
+.console :is(.tabs__tab, .subnav__item, .segmented__item):active:not(:disabled),
+.console :is(.led-switch, .rubber):active:not(:disabled) {
+  background: var(--key-press); box-shadow: inset 0 1px 3px #000c; transform: translateY(1px);
+}
+/* Encendido: la tecla toma el color de la sección y conserva el relieve. */
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active,
+.console .btn:not(.hwbtn).is-active,
+.console :is(.tabs__tab, .subnav__item, .segmented__item).is-active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ctl-on) 26%, var(--key-top)), color-mix(in srgb, var(--ctl-on) 12%, var(--key-bot)));
+  border-color: color-mix(in srgb, var(--ctl-on) 55%, #000);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ctl-on) 45%, transparent), 0 0 0 1px color-mix(in srgb, var(--ctl-on) 22%, transparent), 0 1px 1px #0009;
+  color: #fff;
+}
+.console .btn:not(.hwbtn).btn--primary, .console :is(.btn--primary.hwbtn, .view--main .btn--primary.hwbtn) {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ctl-accent) 14%, var(--key-top)), var(--key-bot));
+  border-color: color-mix(in srgb, var(--ctl-accent) 45%, #000); color: color-mix(in srgb, var(--ctl-accent) 80%, #fff);
+}
+.console .btn:not(.hwbtn).btn--danger, .console :is(.btn--danger.hwbtn, .view--main .btn--danger.hwbtn) {
+  background: linear-gradient(180deg, #3a2328, #241519); border-color: #1a0b0e; color: #ffb7bd;
+}
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn) .hwbtn__label { font-weight: 700; letter-spacing: .07em; }
+.console :is(.tabs__tab, .subnav__item, .segmented__item) { font-weight: 700; letter-spacing: .06em; }
+
+/* LED píldora (botones con LED, interruptores). */
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn) .hwbtn__cap,
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn) .hwbtn__led {
+  width: 10px; height: 4px; border-radius: 2px;
+  background: var(--led-pill-off); box-shadow: inset 0 0 0 1px #ffffff12, 0 1px 0 #ffffff0d;
+}
+.console :is(.btn.hwbtn, .view--main .btn.hwbtn) .hwbtn__led.is-on {
+  background: var(--ctl-accent);
+  box-shadow: 0 0 7px var(--ctl-accent), 0 0 2px color-mix(in srgb, var(--ctl-accent) 60%, #fff);
+}
+.console .view--main .rotary-btn.is-active .hwbtn__led.is-on { background: var(--green); box-shadow: 0 0 6px color-mix(in srgb, var(--green) 70%, transparent); }
+.console .led-switch::after { width: 12px; height: 4px; border-radius: 2px; background: var(--led-pill-off); box-shadow: inset 0 0 0 1px #ffffff12; }
+.console .led-switch.is-on { border-color: color-mix(in srgb, var(--ctl-accent) 45%, #000); }
+.console .led-switch.is-on::after { background: var(--ctl-accent); box-shadow: 0 0 7px var(--ctl-accent), 0 0 2px color-mix(in srgb, var(--ctl-accent) 60%, #fff); }
+.console .led-switch.is-on { background: linear-gradient(180deg, color-mix(in srgb, var(--ctl-accent) 14%, var(--key-top)), var(--key-bot)); }
+
+/* Campos: hundidos, como las lecturas. */
+.console :is(.input, .select) { background-color: #0d1216; border-color: var(--key-edge); box-shadow: inset 0 1px 2px #0009, 0 1px 0 #ffffff0d; }
+
+/* ───────────── 4 · TECLAS DE PROGRAMA (PROGRAM MEMORY) ─────────────
+   Tecla en relieve con tira de luz arriba: apagada, color de la sección (activa), ámbar
+   (guardar) o cian (cargando). El número en la tipografía de valores, el nombre debajo. */
+.console .view--main .pads .pad {
+  overflow: hidden; border-radius: 5px;
+  background: linear-gradient(180deg, #2b3540 0%, #1c232a 62%, #171d23 100%);
+  border: 1px solid var(--key-edge);
+  box-shadow: inset 0 1px 0 #ffffff1f, 0 2px 0 #05070a, 0 3px 5px #0008;
+}
+.console .view--main .pad::after {
+  left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 3px; border-radius: 0;
+  background: #0b0f13; box-shadow: inset 0 -1px 0 #ffffff0d;
+}
+.console .view--main .pad:hover:not(:disabled) { background: linear-gradient(180deg, #34404c 0%, #222a32 62%, #1b2228 100%); border-color: var(--key-edge); }
+.console .view--main .pad:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 1px 3px #000b, 0 0 0 #000; }
+.console .view--main .pad.is-active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--led) 24%, #2b3540) 0%, #1c232a 70%, #171d23 100%);
+  border-color: color-mix(in srgb, var(--led) 50%, #000);
+  box-shadow: inset 0 1px 0 #ffffff1f, 0 2px 0 #05070a, 0 0 0 1px color-mix(in srgb, var(--led) 30%, transparent), 0 3px 8px color-mix(in srgb, var(--led) 18%, #0008);
+}
+.console .view--main .pad.is-active::after { background: var(--led); box-shadow: 0 0 8px color-mix(in srgb, var(--led) 80%, transparent); }
+.console .view--main .pad__led { width: 8px; height: 3px; border-radius: 2px; top: 9px; background: var(--led-pill-off); box-shadow: inset 0 0 0 1px #ffffff12; }
+.console .view--main .pad.is-active .pad__led { background: var(--led); box-shadow: 0 0 6px var(--led); }
+.console .view--main .pad__number { padding-left: 2px; letter-spacing: .04em; }
+.console .view--main .pad__name { padding-left: 2px; }
+.console .view--main .pads.is-storing .pad { border-color: color-mix(in srgb, var(--amber) 55%, #000); box-shadow: inset 0 1px 0 #ffffff1f, 0 2px 0 #05070a; }
+.console .view--main .pads.is-storing .pad::after { background: var(--amber); box-shadow: 0 0 8px color-mix(in srgb, var(--amber) 70%, transparent); }
+.console .view--main .pad.is-loading { border-color: color-mix(in srgb, var(--cyan) 60%, #000); }
+.console .view--main .pad.is-loading::after { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+
+/* ───────────── 5 · CENTRADO Y ESPACIOS ───────────── */
+/* Filas de knobs en recuadros (PIANO, ORGAN, FX, PERFORM): la última fila queda centrada en
+   lugar de colgar a la izquierda (p. ej. LOOP HOLD o PAN solos en su fila). SYNTH tiene su
+   propia rejilla y no cambia. */
+.console .view:not(.view--synth) .group > .knobs { justify-content: center; }
+
+/* SYNTH · AMPLIFICADOR: faders y knobs en un solo bloque centrado; los 4 knobs en una fila
+   bajo los faders, con la misma separación (antes, rejilla 2×2 estirada a todo el ancho). */
+.console .view--synth-rack .amp-body .srk-env__ctl { justify-content: center; align-items: center; row-gap: 8px; }
+.console .view--synth-rack .amp-body .env-card__extra {
+  display: flex; flex: 1 1 100%; flex-wrap: nowrap; justify-content: center; gap: 4px 10px;
+  padding: 6px 0 0; border-left: 0; border-top: 1px solid var(--syn-edge);
+}
+/* Filtro: el knob DRIVE solo en su fila se centra bajo los demás. */
+.console .view--synth-rack .filter-card > .knobs { justify-content: center; column-gap: 8px; }
+
+/* ───────────── 6 · DIÁLOGOS ─────────────
+   Los diálogos se montan fuera de .console (portal): reciben la misma tecla en relieve con LED
+   píldora en lugar de las tapas negras antiguas. */
+.modal {
+  --key-top: #2a343e; --key-bot: #1a2129; --key-edge: #080b0f; --key-hi: #ffffff1c;
+  --key-hover-top: #33404c; --key-hover-bot: #212a33; --key-press: #151b21; --led-pill-off: #0b0f13;
+  --modal-accent: var(--studio-accent, #63d7ca);
+}
+.modal .btn.hwbtn {
+  flex-direction: row; align-items: center; justify-content: center; gap: 7px;
+  min-height: 30px; height: auto; padding: 5px 12px; border-radius: 4px; color: #e8edf3;
+  background: linear-gradient(180deg, var(--key-top), var(--key-bot)); border: 1px solid var(--key-edge);
+  box-shadow: inset 0 1px 0 var(--key-hi), 0 1px 1px #0009; filter: none;
+}
+.modal .btn.hwbtn .hwbtn__cap {
+  position: relative; flex: none; width: 10px; height: 4px; margin: 0; padding: 0; border: 0; border-radius: 2px;
+  background: var(--led-pill-off); box-shadow: inset 0 0 0 1px #ffffff12; filter: none; transform: none;
+}
+.modal .btn.hwbtn .hwbtn__cap::before, .modal .btn.hwbtn .hwbtn__cap::after, .modal .btn.hwbtn .hwbtn__oval { display: none; }
+.modal .btn.hwbtn .hwbtn__led { position: absolute; inset: 0; width: 10px; height: 4px; border-radius: 2px; background: transparent; box-shadow: none; }
+.modal .btn.hwbtn .hwbtn__label { max-width: none; padding: 0; overflow: visible; white-space: nowrap; font: 700 11px/1.1 var(--font); letter-spacing: .07em; color: inherit; text-shadow: none; }
+.modal .btn.hwbtn:hover:not(:disabled) { background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-bot)); color: #fff; }
+.modal .btn.hwbtn:hover:not(:disabled) .hwbtn__cap { filter: none; transform: none; }
+.modal .btn.hwbtn:active:not(:disabled) { background: var(--key-press); box-shadow: inset 0 1px 3px #000c; transform: translateY(1px); }
+.modal .btn--primary.hwbtn { border-color: color-mix(in srgb, var(--modal-accent) 45%, #000); color: color-mix(in srgb, var(--modal-accent) 80%, #fff); }
+.modal .btn--primary.hwbtn .hwbtn__cap { background: var(--modal-accent); box-shadow: 0 0 6px var(--modal-accent); }
+.modal .btn--danger.hwbtn { background: linear-gradient(180deg, #3a2328, #241519); border-color: #1a0b0e; color: #ffb7bd; }
+.modal .btn--danger.hwbtn .hwbtn__cap { background: #e0525e; box-shadow: 0 0 6px #e0525e; }
+.modal .btn.hwbtn:disabled { opacity: .45; }
+
+@media (prefers-reduced-motion: reduce) {
+  .console .view--main .pad { transition: none; }
+}

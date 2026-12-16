@@ -1,6 +1,7 @@
 #pragma once
 #include "../dsp/Dx7Engine.h"
 #include "../dsp/Mt32Engine.h"
+#include "../dsp/D50Engine.h"
 #include <vector>
 #include <array>
 #include <string>
@@ -172,6 +173,14 @@ struct SynthLayerConfig {
     bool mt32Custom = false;
     Mt32Timbre mt32Timbre = mt32InitTimbre();
     uint32_t mt32Revision = 0;
+    // v45: a native D-50 patch on the LA · MT-32 engine (PicoFaceD5). When d50Native is set
+    // the layer plays the 448 bytes of d50Patch (Upper + Lower, key mode, chorus, reverb)
+    // instead of an MT-32 timbre. d50Serial changes when another patch is loaded (what
+    // sounds stops); d50Revision on every edit (live, as a SysEx edit on the D-50).
+    bool d50Native = false;
+    D50PatchBytes d50Patch{};
+    uint32_t d50Serial = 0;
+    uint32_t d50Revision = 0;
     float fmIndex = 2.0f;
     float fmRatio = 2.0f;
     float wavetableMorph = 0.0f;

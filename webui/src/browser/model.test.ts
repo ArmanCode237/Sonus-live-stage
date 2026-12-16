@@ -66,6 +66,16 @@ describe('browser model', () => {
     expect(groupRows(items, false)).toHaveLength(items.length);
   });
 
+  it('filters and groups DX7 voices by cartridge (group)', () => {
+    const voices = [item({ key: 'v1', origin: 'dx7', needsLayer: true, group: 'ROM1A', name: 'BRASS 1' }),
+      item({ key: 'v2', origin: 'dx7', needsLayer: true, group: 'ROM1A', name: 'E.PIANO 1' }),
+      item({ key: 'v3', origin: 'dx7', needsLayer: true, group: 'ROM2B', name: 'BELLS' })];
+    expect(applyFilters(voices, { ...EMPTY_FILTERS, group: 'ROM1A' }).map(i => i.key)).toEqual(['v1', 'v2']);
+    expect(applyFilters(voices, { ...EMPTY_FILTERS, query: 'rom2b' }).map(i => i.key)).toEqual(['v3']);
+    const headers = groupRows(voices, true).filter(r => r.kind === 'header').map(r => r.kind === 'header' && `${r.label}:${r.count}`);
+    expect(headers).toEqual(['ROM1A:2', 'ROM2B:1']);
+  });
+
   it('has engine data for every factory synth preset', () => {
     const missing = SYNTH_FACTORY.filter(p => !SYNTH_FACTORY_ENGINES[p.id]?.length).map(p => p.id);
     expect(missing).toEqual([]);

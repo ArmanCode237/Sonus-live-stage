@@ -27,21 +27,52 @@ import { SourceMeter } from '../../ui/LevelMeter';
 import { useSynthPresetRef } from '../../store/synthUserPatch';
 import { SynthEq } from './SynthEq';
 import { Dx7Browser } from './Dx7Browser';
-import { Mt32Browser } from './Mt32Browser';
 import { SynthSoundBrowser } from '../../browser/ModuleBrowsers';
-import { EnvGraph, ModMatrixPanel, ModRail } from './ModPanel';
+import { EnvGraph, ModMatrixPanel, ModSourceBar, SideGlobal } from './ModPanel';
+import { HeadVolume } from '../shared/HeadVolume';
+import { formatValue } from '../../params/spec';
 import { FilterScreen, LfoScreen, WaveScreen } from './SynthScreens';
-import { FilterBlockDeck, FilterTypePicker, OscSlotsDeck } from './SynthV38';
+import { EnvEngine, Filter2Deck, FilterTypePicker, OscSlotsDeck } from './SynthV38';
 import { Dx7Editor } from './Dx7Editor';
 import { Mt32Editor } from './Mt32Editor';
+import { D50Editor } from './D50Editor';
+import { D50List } from './D50Library';
+import { SynthPresetManager } from './PresetManager';
 
-// v32.4 workspace: patch bar (browser overlay) · layer tabs A-D · modulation rail ·
-// one-screen editor (v37: 1 FUENTE → OSCILADOR → SALIDA / 2 FILTRO / 3 AMPLIFICADOR)
-// · bottom deck for the rest.
+// Studio workspace: independent full-canvas pages, persistent layer/context controls.
+// Audio actions, parameter IDs, mapping, hooks and engine-specific conditions are retained.
 
 /** Current value of a parameter (0 while the engine state loads). */
 function useParamValue(id: string): number { return useParam(id).value ?? 0; }
-const DECK_TABS = ['OSC B·C', 'FILTRO 2·ENV', 'LFO', 'MATRIZ', 'EXPRESIÓN', 'VOICE', 'SEQ', 'INSERTS'] as const;
+// v44 SYNTH RACK: one screen per page, no page scroll. v47: three working pages for our own
+// engines (SUSTRACTIVA / WAVETABLE), following the signal: FUENTE · FILTROS · AMP (three
+// columns), EXPRESIÓN · MOD · SEQ (what moves the sound) and INSERTS / EQ. DX7 / MT-32 / D-50
+// bring their own voice: VOZ, EDITOR, EXPRESIÓN · MOD · SEQ and INSERTS / EQ. GLOBAL (A–D)
+// lives in the side column with the layers.
+const DECK_TABS = [
+  { key: 'src', title: 'FUENTE · FILTROS · AMP', hint: 'Osciladores A–C, filtros 1 y 2, waveshaper y amplificador', icon: 'osc' },
+  { key: 'edit', title: 'EDITOR', hint: 'Editor completo de la voz del motor', icon: 'filter' },
+  { key: 'mod', title: 'EXPRESIÓN · MOD · SEQ', hint: 'Rueda, transiente, dinámica, modo y glide, LFO A–D, matriz y secuenciador', icon: 'lfo' },
+  { key: 'fx', title: 'INSERTS / EQ', hint: 'Procesamiento propio de la capa', icon: 'fx' },
+] as const;
+type DeckKey = typeof DECK_TABS[number]['key'];
+/** Page keys saved by v44–v46 -> the v47 page that holds them now ('filter' was the DX7 / MT-32 / D-50 editor too). */
+const LEGACY_PAGES: Record<string, DeckKey> = {
+  filter: 'src', amp: 'src', env: 'src', voice: 'src', global: 'src', expr: 'mod', lfo: 'mod', matrix: 'mod', seq: 'mod',
+};
+
+/** Small line icons only; no simulated telemetry. */
+function WorkspaceIcon({ name }: { name: 'osc' | 'filter' | 'env' | 'lfo' | 'matrix' | 'expression' | 'voice' | 'seq' | 'fx' | 'global' }) {
+  const paths = {
+    osc: 'M2 15 7 5v10l5-10v10l6-10', filter: 'M2 6h7q4 0 5 4l4 7', env: 'M2 17 6 4l4 7h5l3 6',
+    lfo: 'M2 10q4-12 8 0t8 0', matrix: 'M4 3v14M10 3v14M16 3v14M3 6h14M3 14h14',
+    expression: 'M3 16 8 9l4 3 5-8', voice: 'M3 4v12M7 6v8M11 3v14M15 7v6M19 5v10',
+    seq: 'M3 15V9h3v6zM9 15V5h3v10zM15 15v-8h3v8z', fx: 'M3 5h14v10H3zM6 9h2m4 2h2',
+    global: 'M10 2.5a7.5 7.5 0 1 0 .01 0M2.5 10h15M10 2.5q-4 7.5 0 15q4-7.5 0-15',
+  };
+  return <svg className="studio-tab__icon" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+}
+
 /** Engine label by synthesis id (v38: only 0, 2, 5 and 6 exist). */
 const engineLabel = (type: number) => SYNTH_ENGINE_LABELS[SYNTH_ENGINE_IDS.indexOf(type)] ?? SYNTH_ENGINE_LABELS[0];
 
@@ -107,6 +138,7 @@ function PatchBar({ layer }: { layer: number }) {
   const { favorites, overrides } = useFactoryMeta();
   const [browsing, setBrowsing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [managing, setManaging] = useState(false);
   const current = SYNTH_FACTORY[presetId - 1];
   const edited = isEdited(presetId, overrides);
   const total = SYNTH_FACTORY.length;
@@ -114,7 +146,8 @@ function PatchBar({ layer }: { layer: number }) {
   const user = useSynthPresetRef();
   const showUser = user !== null;
   return (
-    <section className="patch-bar" aria-label="Patch del sintetizador">
+    <section className="patch-bar srk-patch" aria-label="Patch del sintetizador">
+      <div className="srk-patch__id">
       <ParamToggle id="synthEnabled" label="SYNTH" small />
       <Btn small onClick={() => void step(-1)} aria-label="Patch anterior">◀</Btn>
       <Lcd className="patch-lcd patch-bar__lcd">
@@ -124,18 +157,18 @@ function PatchBar({ layer }: { layer: number }) {
         <div className="patch-lcd__name">{showUser ? user.name : displayName(current, overrides)}</div>
       </Lcd>
       <Btn small onClick={() => void step(1)} aria-label="Patch siguiente">▶</Btn>
-      <Btn small variant="browse" onClick={() => setBrowsing(true)} title="Fábrica, usuario, D-50, DX7 y MT-32">BROWSER</Btn>
+      </div>
+      <div className="srk-patch__actions">
+      <Btn small variant="browse" onClick={() => setBrowsing(true)} title="Patches de fábrica y de usuario (las voces DX7, los timbres MT-32 y los patches D-50 están en FUENTE de su capa)">BROWSER</Btn>
       <Btn small led active={favorites.has(presetId)} onClick={() => void toggleFavorite(presetId)} title="Favorito">★</Btn>
       <Btn small variant="primary" onClick={() => setSaving(true)} title="Guardar como preset nuevo de usuario o sobre el preset de fábrica">GUARDAR</Btn>
+      <Btn small onClick={() => setManaging(true)} title="Crear, editar, renombrar, duplicar y borrar tus presets del synth">PRESETS</Btn>
       <InitButton label="INIT PATCH" armedLabel="¿INIT? CONFIRMA" onRun={() => void runAction(() => api.synthInit(), 'Patch inicializado: las 4 capas, macros, modulación y efectos')}
         title="Patch nuevo desde cero: reinicia por completo las 4 capas (A con una onda SAW básica, B–D apagadas), macros, matriz, LFO, SEQ y efectos. Dos clics; no se guarda hasta GUARDAR." />
-      <div className="patch-bar__knobs knobs">
-        <ParamKnob id="synthMasterVol" label="LEVEL" size="sm" /><ParamKnob id="synthOutGainDb" label="GAIN" size="sm" />
-        <ParamKnob id="synthMacroCutoff" label="BRIGHT" size="sm" />
-        <ParamKnob id="synthPan" label="PAN" size="sm" /><ParamKnob id="synthTune" label="TUNE" size="sm" />
-        <ParamKnob id="synthWheelGlobalCutoff" label="WHL CUT" size="sm" /><ParamKnob id="synthWheelGlobalAmpDb" label="WHL AMP" size="sm" />
       </div>
+      <div className="srk-patch__out"><HeadVolume id="synthMasterVol" /></div>
       {browsing && <SynthSoundBrowser layer={layer} onClose={() => setBrowsing(false)} />}
+      {managing && <SynthPresetManager onClose={() => setManaging(false)} />}
       {saving && <SaveSynthDialog id={presetId} defaultName={showUser && user.kind !== 'INIT' ? user.name : showUser ? 'Nuevo patch' : displayName(current, overrides)} edited={edited} onClose={() => setSaving(false)} />}
     </section>
   );
@@ -212,11 +245,13 @@ function WavetablePicker({ L }: { L: string }) {
   );
 }
 
-function SourceCard({ L, type, u }: { L: string; type: number; u: OscUsage }) {
+function SourceCard({ L, type, u, d50 }: { L: string; type: number; u: OscUsage; d50?: boolean }) {
   return (
     <fieldset className="group synth-card synth-card--source" data-stage="source"><legend><span className="stage-badge">1</span>FUENTE</legend>
       <ParamSegmented id={`${L}synthType`} label="Motor de síntesis" options={SYNTH_ENGINE_LABELS} values={SYNTH_ENGINE_IDS} />
-      <p className="synth-card__hint">{SYNTH_ENGINE_HINTS[type]}</p>
+      <p className="synth-card__hint">{type === 6 && !d50
+        ? 'Timbre MT-32 de un patch antiguo (Munt). Elige un patch D-50 o INIT para usar el motor D-50.'
+        : SYNTH_ENGINE_HINTS[type]}</p>
       <div className="synth-card__pickers">
         {type === 0 && <WavePicker L={L} />}
         {u.wtTable && <WavetablePicker L={L} />}
@@ -230,7 +265,21 @@ function Cluster({ title, children }: { title: string; children: ReactNode }) {
   return <div className="osc-cluster"><span className="osc-cluster__title">{title}</span><div className="knobs">{children}</div></div>;
 }
 
-function OscCard({ L, type, wave, u }: { L: string; type: number; wave: number; u: OscUsage }) {
+/** Engine selector + the pickers this engine reads (waveform / wavetable). */
+function EngineHead({ L, type, u }: { L: string; type: number; u: OscUsage }) {
+  return (
+    <div className="synth-osc__head">
+      <ParamSegmented id={`${L}synthType`} label="Motor de síntesis" options={SYNTH_ENGINE_LABELS} values={SYNTH_ENGINE_IDS} />
+      <div className="synth-osc__pickers">
+        {type === 0 && <WavePicker L={L} />}
+        {u.wtTable && <WavetablePicker L={L} />}
+      </div>
+      <p className="synth-card__hint" title={SYNTH_ENGINE_HINTS[type]}>{SYNTH_ENGINE_HINTS[type]}</p>
+    </div>
+  );
+}
+
+function OscBody({ L, type, wave, u }: { L: string; type: number; wave: number; u: OscUsage }) {
   const tripleVco = type === 0 && wave === 31;     // SAW = VCO 1, SUB = VCO 3 (one octave down)
   const clusters: ReactNode[] = [];
   if (u.mix.saw || u.mix.pulse || u.mix.sub || u.mix.noise) clusters.push(
@@ -255,11 +304,32 @@ function OscCard({ L, type, wave, u }: { L: string; type: number; wave: number; 
         title={u.wtPosition ? 'Recorre los fotogramas de la tabla (como la posición de Vital / Surge)' : 'Mezcla hacia la tabla siguiente del banco'} />
     </Cluster>);
   if (type === 2) clusters.push(<WtReadout key="wtfx" L={L} />);
+  // v45: tuning and unison live with the oscillator (they were the VOICE page).
+  clusters.push(
+    <Cluster key="pitch" title="AFINACIÓN">
+      <ParamKnob id={`${L}oct`} label="OCTAVE" size="sm" /><ParamKnob id={`${L}semi`} label="SEMI" size="sm" />
+      <ParamKnob id={`${L}det`} label="FINE" size="sm" /><ParamKnob id={`${L}analog`} label="ANALOG" size="sm" />
+    </Cluster>);
   return (
-    <fieldset className={`group synth-card synth-card--osc${clusters.length ? '' : ' synth-card--osc-solo'}${type === 2 ? ' synth-card--osc-wt' : ''}`} data-stage="source"><legend>OSCILADOR</legend>
+    <div className={`synth-osc__body${type === 2 ? ' synth-osc__body--wt' : ''}`}>
       <WaveScreen L={L} />
       {clusters.length > 0 && <div className="osc-clusters">{clusters}</div>}
-    </fieldset>
+    </div>
+  );
+}
+
+/** v39 unison inside the oscillator (SUSTRACTIVA / WAVETABLE): up to 16 copies of OSC A. */
+function UnisonCluster({ L }: { L: string }) {
+  return (
+    <div className="osc-cluster osc-cluster--unison" title="Hasta 16 copias del oscilador dentro de una sola voz: no gastan polifonía">
+      <span className="osc-cluster__title">UNISON</span>
+      <div className="knobs">
+        <ParamKnob id={`${L}unison`} label="VOICES" size="sm" /><ParamKnob id={`${L}uniDet`} label="DETUNE" size="sm" />
+        <ParamKnob id={`${L}uniSprd`} label="SPREAD" size="sm" /><ParamKnob id={`${L}uniPower`} label="POWER" size="sm" />
+        <ParamKnob id={`${L}uniBlend`} label="BLEND" size="sm" /><ParamKnob id={`${L}uniFrameSpread`} label="FRAMES" size="sm" />
+      </div>
+      <ParamSelect id={`${L}uniStack`} label="STACK" options={SYNTH_UNISON_STACKS} />
+    </div>
   );
 }
 
@@ -304,39 +374,155 @@ function OutCard({ L, u }: { L: string; u: OscUsage }) {
   );
 }
 
-function SourceRow({ L, layer, type, wave, u }: { L: string; layer: number; type: number; wave: number; u: OscUsage }) {
+/** v48 D-50 layer source: the D-50 cartridges, INIT, save and install (one D-50 engine, also for
+ *  creating). A layer from an old patch that still holds an MT-32 timbre (Munt) says so: it keeps
+ *  playing it until a D-50 patch or INIT replaces it. */
+function LaSource({ layer, d50 }: { layer: number; d50: boolean }) {
   return (
-    <div className={`synth-source${u.ownVoice ? ' synth-source--own' : ''}`}>
-      <SourceCard L={L} type={type} u={u} />
-      {type === 5 ? <Dx7Browser layer={layer} />
-        : type === 6 ? <Mt32Browser layer={layer} />
-        : <OscCard L={L} type={type} wave={wave} u={u} />}
-      <OutCard L={L} u={u} />
+    <div className="la-src">
+      {!d50 && <p className="hint la-src__legacy">Esta capa conserva un timbre MT-32 de un patch antiguo (Munt; sin ROMs del MT-32 no suena). Carga un patch D-50 o pulsa INIT para pasarla al motor D-50.</p>}
+      <fieldset className="group synth-card voice-card d50-src" data-stage="source"><legend>D-50 · PATCH</legend><D50List layer={layer} /></fieldset>
     </div>
   );
 }
 
-function Filter({ L, u }: { L: string; u: OscUsage }) {
+/** Tuning of an own-voice layer (DX7 / D-50). */
+function PitchCard({ L }: { L: string }) {
   return (
-    <>
-      <fieldset className="group filter-card" data-stage="filter"><legend><span className="stage-badge">2</span>FILTRO 1</legend>
-        <FilterScreen L={L} />
-        {u.filterType && <FilterTypePicker id={`${L}filtType`} />}
-        <div className="knobs">
-          <ParamKnob id={`${L}cut`} label="CUTOFF" /><ParamKnob id={`${L}res`} label="RESO" size="sm" />
-          <ParamKnob id={`${L}hpf`} label="HPF" size="sm" /><ParamKnob id={`${L}filtKT`} label="KEY TRACK" size="sm" /><ParamKnob id={`${L}velCut`} label="VEL→CUT" size="sm" />
-        </div>
-      </fieldset>
-      <fieldset className="group env-card" data-stage="filter"><legend>ENVOLVENTE DE FILTRO</legend>
-        <EnvGraph ids={[`${L}fAtk`, `${L}fDec`, `${L}fSus`, `${L}fRel`]} label="Envolvente de filtro" />
-        <div className="knobs env-card__extra"><ParamKnob id={`${L}filtEnv`} label="AMOUNT" size="sm" /></div>
-        <EnvFaders ids={[`${L}fAtk`, `${L}fDec`, `${L}fSus`, `${L}fRel`]} />
-      </fieldset>
-    </>
+    <fieldset className="group synth-card synth-card--pitch" data-stage="source"><legend>AFINACIÓN</legend>
+      <div className="knobs"><ParamKnob id={`${L}oct`} label="OCTAVE" size="sm" /><ParamKnob id={`${L}semi`} label="SEMI" size="sm" />
+        <ParamKnob id={`${L}det`} label="FINE" size="sm" /><ParamKnob id={`${L}analog`} label="ANALOG" size="sm" /></div>
+    </fieldset>
   );
 }
 
-/** A-D-S-R as vertical faders, like the slider envelopes of a hardware panel. */
+function SourceRow({ L, layer, type, wave, u, d50 }: { L: string; layer: number; type: number; wave: number; u: OscUsage; d50?: boolean }) {
+  // v48 FM · DX7: one page, the voice row on top and the whole operator editor below.
+  if (type === 5) return (
+    <div className="dx7-page">
+      <div className="dx7-page__voice">
+        <SourceCard L={L} type={type} u={u} />
+        <PitchCard L={L} />
+        <Dx7Browser layer={layer} />
+        <OutCard L={L} u={u} />
+      </div>
+      <Dx7Editor key={layer} layer={layer} />
+    </div>
+  );
+  if (!u.filter) return (
+    <div className={`synth-source synth-source--own${type === 6 ? ' synth-source--d50' : ''}`}>
+      <div className="synth-source__col">
+        <SourceCard L={L} type={type} u={u} d50={d50} />
+        <PitchCard L={L} />
+      </div>
+      <LaSource layer={layer} d50={!!d50} />
+      <OutCard L={L} u={u} />
+    </div>
+  );
+  return <SoundPage L={L} type={type} wave={wave} u={u} />;
+}
+
+// ---------------------------------------------------------------- v47 FUENTE · FILTROS · AMP
+/** Remembered tab of a page column (per column, not per layer). */
+function useColTab<K extends string>(name: string, keys: readonly K[]): [K, (k: K) => void] {
+  const [tab, setTab] = useState<K>(() => {
+    try { const k = localStorage.getItem(`liveStage.synth.col.${name}`) as K | null; return k && keys.includes(k) ? k : keys[0]; } catch { return keys[0]; }
+  });
+  return [tab, (k: K) => { setTab(k); try { localStorage.setItem(`liveStage.synth.col.${name}`, k); } catch { /* private mode */ } }];
+}
+
+/** Column of the signal path: numbered title, its own small tabs and a body that fills the height. */
+function SignalColumn<K extends string>({ n, title, stage, tabs, tab, onTab, head, children }: {
+  n: number; title: string; stage: 'source' | 'filter' | 'amp';
+  tabs?: readonly { key: K; label: string; on?: boolean }[]; tab?: K; onTab?: (k: K) => void; head?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <section className={`srk-col srk-col--${stage}`} data-stage={stage} aria-label={title}>
+      <header className="srk-col__head">
+        <span className="srk-col__title"><span className="stage-badge">{n}</span>{title}</span>
+        {tabs && (
+          <div className="srk-col__tabs" role="tablist" aria-label={`${title}: secciones`}>
+            {tabs.map(t => (
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={`srk-col__tab${tab === t.key ? ' is-active' : ''}`}
+                onClick={() => onTab?.(t.key)}>
+                {t.on !== undefined && <span className={`srk-col__led${t.on ? ' is-on' : ''}`} aria-hidden="true" />}{t.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+      {head}
+      <div className="srk-col__body">{children}</div>
+    </section>
+  );
+}
+
+const SRC_TABS = ['a', 'bc', 'uni'] as const;
+const FILTER_TABS = ['f1', 'f2'] as const;
+
+function SoundPage({ L, type, wave, u }: { L: string; type: number; wave: number; u: OscUsage }) {
+  const [src, setSrc] = useColTab('src', SRC_TABS);
+  const [flt, setFlt] = useColTab('filter', FILTER_TABS);
+  // Every hook runs on every render (never inside || / &&: React error #310 when the first side flips).
+  const oscB = useParamValue(`${L}oscBModel`), oscC = useParamValue(`${L}oscCModel`);
+  const unison = useParamValue(`${L}unison`);
+  const filter2 = useParamValue(`${L}filter2On`), shaper = useParamValue(`${L}shaperType`);
+  const bc = Math.round(oscB) > 0 || Math.round(oscC) > 0;
+  const uni = Math.round(unison) > 1;
+  const f2 = filter2 >= .5 || Math.round(shaper) > 0;
+  return (
+    <div className="srk-sound">
+      <SignalColumn n={1} title="FUENTE" stage="source" tab={src} onTab={setSrc}
+        tabs={[{ key: 'a', label: 'OSC A' }, { key: 'bc', label: 'OSC B · C', on: bc }, { key: 'uni', label: 'UNISON', on: uni }]}
+        head={<EngineHead L={L} type={type} u={u} />}>
+        {src === 'a' && <OscBody L={L} type={type} wave={wave} u={u} />}
+        {src === 'bc' && <OscSlotsDeck L={L} />}
+        {src === 'uni' && <UnisonCluster L={L} />}
+      </SignalColumn>
+      <SignalColumn n={2} title="FILTROS" stage="filter" tab={flt} onTab={setFlt}
+        tabs={[{ key: 'f1', label: 'FILTRO 1' }, { key: 'f2', label: 'FILTRO 2 · SHAPER', on: f2 }]}>
+        {flt === 'f1' ? <Filter1Body L={L} u={u} /> : <Filter2Deck L={L} />}
+      </SignalColumn>
+      <SignalColumn n={3} title="AMPLIFICADOR" stage="amp">
+        <AmpBody L={L} />
+      </SignalColumn>
+    </div>
+  );
+}
+
+/** FILTRO 1 with DRIVE (it feeds the filter) beside its controls. */
+function Filter1Body({ L, u }: { L: string; u: OscUsage }) {
+  return (
+    <div className="filter-card">
+      <FilterScreen L={L} />
+      {u.filterType && <FilterTypePicker id={`${L}filtType`} />}
+      <div className="knobs">
+        <ParamKnob id={`${L}cut`} label="CUTOFF" /><ParamKnob id={`${L}res`} label="RESO" size="sm" />
+        <ParamKnob id={`${L}hpf`} label="HPF" size="sm" /><ParamKnob id={`${L}filtKT`} label="KEY TRACK" size="sm" /><ParamKnob id={`${L}velCut`} label="VEL→CUT" size="sm" />
+        {u.drive && <><span className="knobs__sep" aria-hidden="true" /><ParamKnob id={`${L}drive`} label="DRIVE" size="sm" title="Saturación a la entrada del filtro" /></>}
+      </div>
+      <FilterEnvPane L={L} />
+    </div>
+  );
+}
+
+/** Envelope card: graph on top, then [A D S R faders | extra knobs] in one row. */
+/** v45: the filter envelope inside FILTRO 1 (graph, ADSR, amount and its engine). */
+function FilterEnvPane({ L }: { L: string }) {
+  const ids = [`${L}fAtk`, `${L}fDec`, `${L}fSus`, `${L}fRel`] as [string, string, string, string];
+  return (
+    <div className="filter-env" role="group" aria-label="Envolvente de filtro">
+      <span className="osc-cluster__title">ENVOLVENTE DE FILTRO</span>
+      <EnvGraph ids={ids} label="Envolvente de filtro" />
+      <div className="srk-env__ctl">
+        <EnvFaders ids={ids} />
+        <div className="knobs env-card__extra"><ParamKnob id={`${L}filtEnv`} label="AMOUNT" size="sm" /></div>
+      </div>
+      <EnvEngine L={L} prefix="filt" title="MOTOR" />
+    </div>
+  );
+}
+
 function EnvFaders({ ids }: { ids: readonly string[] }) {
   return (
     <div className="env-faders" role="group" aria-label="ADSR">
@@ -345,20 +531,27 @@ function EnvFaders({ ids }: { ids: readonly string[] }) {
   );
 }
 
-function AmpEnv({ L }: { L: string }) {
+function AmpBody({ L }: { L: string }) {
+  const ids = [`${L}atk`, `${L}dec`, `${L}sus`, `${L}rel`] as [string, string, string, string];
   return (
-    <fieldset className="group env-card" data-stage="amp"><legend><span className="stage-badge">3</span>AMPLIFICADOR</legend>
-      <EnvGraph ids={[`${L}atk`, `${L}dec`, `${L}sus`, `${L}rel`]} label="Envolvente de amplitud" />
-      <div className="knobs env-card__extra"><ParamKnob id={`${L}velAmp`} label="VEL→AMP" size="sm" /></div>
-      <EnvFaders ids={[`${L}atk`, `${L}dec`, `${L}sus`, `${L}rel`]} />
-    </fieldset>
+    <div className="env-card amp-body">
+      <EnvGraph ids={ids} label="Envolvente de amplitud" />
+      <div className="srk-env__ctl">
+        <EnvFaders ids={ids} />
+        <div className="knobs env-card__extra"><ParamKnob id={`${L}velAmp`} label="VEL→AMP" size="sm" />
+          <ParamKnob id={`${L}vol`} label="LEVEL" size="sm" /><ParamKnob id={`${L}pan`} label="PAN" size="sm" />
+          <ParamKnob id={`${L}gain`} label="GAIN" size="sm" />
+        </div>
+      </div>
+      <EnvEngine L={L} prefix="amp" title="MOTOR · ENV AMP" />
+    </div>
   );
 }
 
 /** Mod wheel routes, attack transient and the remaining dynamics. */
-function Expression({ L }: { L: string }) {
+function Expression({ L, stacked, children }: { L: string; stacked?: boolean; children?: ReactNode }) {
   return (
-    <div className="deck-row">
+    <div className={stacked ? 'srk-expr' : 'deck-row'}>
       <fieldset className="group"><legend>MOD WHEEL</legend>
         <ParamSegmented id={`${L}wheelMode`} label="Destino de la rueda" options={SYNTH_WHEEL_MODES} />
         <div className="knobs">
@@ -377,6 +570,7 @@ function Expression({ L }: { L: string }) {
       <fieldset className="group"><legend>DYNAMICS</legend>
         <div className="knobs"><ParamKnob id={`${L}keyTrk`} label="KEY TRACK" size="sm" /><ParamKnob id={`${L}phase`} label="PHASE" size="sm" /></div>
       </fieldset>
+      {children}
     </div>
   );
 }
@@ -387,7 +581,7 @@ function LfoLed({ n }: { n: number }) {
 }
 
 /** LFO A-D: each belongs to its layer (direct routes) and is also a draggable mod source. */
-function LfoDeck({ layer }: { layer: number }) {
+function LfoDeck({ layer, children }: { layer: number; children?: ReactNode }) {
   const [n, setN] = useState(layer + 1);
   const P = `L${n}_`;
   return (
@@ -416,6 +610,7 @@ function LfoDeck({ layer }: { layer: number }) {
         <p className="hint">LFO {'ABCD'[n - 1]} pertenece a la capa {'ABCD'[n - 1]}: sus destinos →PITCH / →CUTOFF / →AMP / →PAN actúan solo sobre esa capa.
           Arrastrando el chip «LFO {'ABCD'[n - 1]}» del riel puede modular cualquier knob de cualquier capa.</p>
       </div>
+      {children && <div className="lfo-deck__matrix">{children}</div>}
     </div>
   );
 }
@@ -439,26 +634,6 @@ function VoiceModeGroup({ L }: { L: string }) {
         <ParamKnob id={id('portamento', 'synthPortamento')} label="TIME" size="sm" /><ParamKnob id={id('slide', 'synthSlide')} label="SLIDE" size="sm" />
       </div>
     </fieldset>
-  );
-}
-
-function Voice({ L }: { L: string }) {
-  // v39: unison belongs to SUSTRACTIVA / WAVETABLE (inside the oscillator); DX7 and MT-32 have none.
-  const type = Math.round(useParamValue(`${L}synthType`));
-  const unison = type === 0 || type === 2;
-  return (
-    <div className="editor-grid editor-grid--3">
-      <fieldset className="group"><legend>PITCH</legend>
-        <div className="knobs"><ParamKnob id={`${L}oct`} label="OCTAVE" size="sm" /><ParamKnob id={`${L}semi`} label="SEMI" size="sm" /><ParamKnob id={`${L}det`} label="FINE" size="sm" /><ParamKnob id={`${L}analog`} label="ANALOG" size="sm" /></div>
-      </fieldset>
-      {unison && <fieldset className="group"><legend>UNISON</legend>
-        <div className="knobs"><ParamKnob id={`${L}unison`} label="VOICES" size="sm" /><ParamKnob id={`${L}uniDet`} label="DETUNE" size="sm" /><ParamKnob id={`${L}uniSprd`} label="SPREAD" size="sm" /></div>
-        <div className="knobs"><ParamKnob id={`${L}uniPower`} label="POWER" size="sm" /><ParamKnob id={`${L}uniBlend`} label="BLEND" size="sm" /><ParamKnob id={`${L}uniFrameSpread`} label="FRAMES" size="sm" /></div>
-        <ParamSelect id={`${L}uniStack`} label="STACK" options={SYNTH_UNISON_STACKS} />
-        <p className="hint">Hasta 16 copias del oscilador dentro de una sola voz: no gastan polifonía.</p>
-      </fieldset>}
-      <VoiceModeGroup L={L} />
-    </div>
   );
 }
 
@@ -552,14 +727,17 @@ function LayerTools({ layer }: { layer: number }) {
 
 /** Layer tabs A-D: LED, engine, key range and level at a glance. */
 function LayerTab({ index, active, onSelect }: { index: number; active: boolean; onSelect: () => void }) {
-  const cfg = useEngine(s => s?.params?.synthLayers?.[index]) as { synthesisType?: number; keyLow?: number; keyHigh?: number; volume?: number; outGainDb?: number; dx7Voice?: string; mt32Program?: number; mt32Name?: string } | undefined;
+  const cfg = useEngine(s => s?.params?.synthLayers?.[index]) as { synthesisType?: number; keyLow?: number; keyHigh?: number; volume?: number; outGainDb?: number; dx7Voice?: string; mt32Program?: number; mt32Name?: string; d50Name?: string } | undefined;
   const gain = Math.round(cfg?.outGainDb ?? 0);
   const type = Math.round(cfg?.synthesisType ?? 0);
-  const level = Math.min(1, (cfg?.volume ?? 0) / 1.5);
+  // Layer volume as the 0–100 readout of its knob (same spec conversion, params/spec.ts).
+  const vol = useParam(`L${index + 1}_vol`);
+  const volText = vol.spec && vol.value !== undefined ? formatValue(vol.spec, vol.value) : '—';
   let engine = engineLabel(type);
   if (type === 5 && cfg?.dx7Voice && cfg.dx7Voice.length >= 310)
     engine = 'DX7 · ' + Array.from({ length: 10 }, (_, i) => String.fromCharCode(parseInt(cfg.dx7Voice!.slice((145 + i) * 2, (146 + i) * 2), 16))).join('').trim();
-  if (type === 6 && cfg?.mt32Name) engine = `MT-32 · ${cfg.mt32Name}`;
+  if (type === 6 && cfg?.d50Name) engine = `D-50 · ${cfg.d50Name}`;
+  else if (type === 6 && cfg?.mt32Name) engine = `MT-32 · ${cfg.mt32Name}`;   // old patch: MT-32 timbre
   else if (type === 6) engine = `MT-32 · ${(cfg?.mt32Program ?? 0) < 64 ? 'A' : 'B'}${String(((cfg?.mt32Program ?? 0) % 64) + 1).padStart(2, '0')}`;
   return (
     <div className={`layer-tab${active ? ' is-active' : ''}`}>
@@ -570,8 +748,9 @@ function LayerTab({ index, active, onSelect }: { index: number; active: boolean;
           <span className="layer-tab__engine">{engine}</span>
           {gain !== 0 && <span className="layer-tab__gain" title="GAIN de salida de la capa">{gain > 0 ? '+' : ''}{gain} dB</span>}
           <span className="layer-tab__range">{noteName(cfg?.keyLow ?? 0)}–{noteName(cfg?.keyHigh ?? 127)}</span>
+          <span className="layer-tab__vol" title="LEVEL de la capa (0–100)">{volText}</span>
         </span>
-        <span className="layer-tab__level" title={`LEVEL ${Math.round(level * 150)} % · medidor: salida de la capa`}><SourceMeter source={5 + index} /></span>
+        <span className="layer-tab__level" title={`LEVEL ${volText} · medidor: salida de la capa`}><SourceMeter source={5 + index} /></span>
       </button>
       <InitButton label="INIT" armedLabel="¿INIT?" onRun={() => void runAction(() => api.synthLayerApply(index, { enabled: true }, true), `Capa ${SYNTH_LAYER_NAMES[index]} inicializada`)}
         title={`INIT CAPA ${SYNTH_LAYER_NAMES[index]}: solo esta capa vuelve a una onda SAW básica (oscilador, filtro, envolventes, SEQ, inserts y EQ). Las otras capas no cambian. Dos clics.`} />
@@ -580,47 +759,73 @@ function LayerTab({ index, active, onSelect }: { index: number; active: boolean;
 }
 
 function SynthWorkspace({ layer, setLayer }: { layer: number; setLayer: (l: number) => void }) {
-  const [deck, setDeck] = useState(0);
-  const [expanded, setExpanded] = useState(false);
+  const [deck, setDeck] = useState<DeckKey>(() => {
+    try {
+      const k = localStorage.getItem('liveStage.synth.page') ?? '';
+      return (DECK_TABS.some(t => t.key === k) ? k : LEGACY_PAGES[k] ?? 'src') as DeckKey;
+    } catch { return 'src'; }
+  });
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (pageRef.current) pageRef.current.scrollTop = 0; }, [deck]);
   const L = `L${layer + 1}_`;
   const type = Math.round(useParamValue(`${L}synthType`));
   const wave = Math.round(useParamValue(`${L}wave`));
   const tables = useWavetables();
   const tableFrames = tables[Math.round(useParamValue(`${L}wtIdx`))]?.frames ?? 1;
   const u = oscUsage(type, wave, tableFrames);
+  // v45: a native D-50 patch on the LA · MT-32 engine has its own editor.
+  const d50 = useEngine(s => !!(s?.params?.synthLayers?.[layer] as { d50Patch?: string } | undefined)?.d50Patch) && type === 6;
+  // DX7 / MT-32 / D-50 bring their own voice: FILTROS becomes their editor, and the expression,
+  // mode and glide join their FUENTE page (no amp envelope of ours: theirs is in the voice).
+  // v48: the DX7 operators live on its first page; the D-50 keeps D-50 EDIT.
+  const tabs = DECK_TABS.filter(t => t.key !== 'edit' || (u.ownVoice && type !== 5));
+  const page: DeckKey = tabs.some(t => t.key === deck) ? deck : 'src';   // EDITOR only exists for DX7 / MT-32 / D-50
+  const choose = (k: DeckKey) => { setDeck(k); try { localStorage.setItem('liveStage.synth.page', k); } catch { /* private mode */ } };
+  const tabTitle = (k: DeckKey, title: string) =>
+    k === 'src' && type === 5 ? 'DX7 · VOZ Y OPERADORES' : k === 'src' && type === 6 ? 'D-50 / PATCH'
+      : k === 'edit' && d50 ? 'D-50 EDIT' : k === 'edit' && type === 6 ? 'PARCIALES · MT-32' : title;
+  const ownEditor = d50 ? <D50Editor key={layer} layer={layer} /> : type === 6 ? <Mt32Editor key={layer} layer={layer} />
+    : <p className="hint deck-note">{engineLabel(type)} trae su propia voz: se edita en {tabTitle('src', 'FUENTE')}.</p>;
   return (
-    <div className="synth-workspace">
-      <div className="layer-tabs" role="tablist" aria-label="Capas del sintetizador">
-        {Array.from({ length: SYNTH_LAYER_COUNT }, (_, i) => <LayerTab key={i} index={i} active={layer === i} onSelect={() => setLayer(i)} />)}
+    <div className="synth-workspace srk-body">
+      <aside className="srk-side" aria-label="Capas y fuentes de modulación">
+        <div className="srk-side__title">CAPAS</div>
+        <div className="layer-tabs srk-layers" role="tablist" aria-label="Capas del sintetizador">
+          {Array.from({ length: SYNTH_LAYER_COUNT }, (_, i) => <LayerTab key={i} index={i} active={layer === i} onSelect={() => setLayer(i)} />)}
+        </div>
         <LayerTools layer={layer} />
-      </div>
-      <ModRail layer={layer} />
-      <div className={`synth-editor${expanded ? ' is-deck-expanded' : ''}${u.ownVoice ? ' synth-editor--own-voice' : ''}`}>
-        <div className="synth-editor__row synth-editor__row--engine"><SourceRow L={L} layer={layer} type={type} wave={wave} u={u} /></div>
-        {u.filter && (
-          <div className="synth-editor__row synth-editor__row--shape">
-            <Filter L={L} u={u} />
-            <AmpEnv L={L} />
-          </div>
-        )}
-        <div className="synth-deck">
-          <div className="tabs synth-deck__tabs" role="tablist">
-            {DECK_TABS.map((t, i) => (
-              <button key={t} type="button" role="tab" aria-selected={deck === i} className={`tabs__tab${deck === i ? ' is-active' : ''}`} onClick={() => setDeck(i)}>{i === 0 && type === 5 ? 'EDITOR DX7' : i === 0 && type === 6 ? 'EDITOR MT-32' : t}</button>
+        <SideGlobal />
+        <div className="srk-side__title">MODULACIÓN</div>
+        <ModSourceBar layer={layer} macros />
+      </aside>
+      <div className={`synth-editor srk-main${u.ownVoice ? ' synth-editor--own-voice' : ''}`} data-layer={'abcd'[layer]} aria-label={`Capa ${SYNTH_LAYER_NAMES[layer]}`}>
+        <div className="srk-nav">
+          <div className="srk-tabs" role="tablist" aria-label={`Páginas del synth · capa ${SYNTH_LAYER_NAMES[layer]}`}>
+            {tabs.map(t => (
+              <button key={t.key} type="button" role="tab" aria-selected={page === t.key} aria-controls={page === t.key ? 'srk-page' : undefined}
+                id={`srk-tab-${t.key}`} className={`srk-tab${page === t.key ? ' is-active' : ''}`}
+                onClick={() => choose(t.key)} title={t.hint}>
+                <WorkspaceIcon name={t.icon} /><span>{tabTitle(t.key, t.title)}</span>
+              </button>
             ))}
-            <button type="button" className={`synth-deck__expand${expanded ? ' is-on' : ''}`} aria-pressed={expanded} onClick={() => setExpanded(e => !e)}
-              title={expanded ? 'Volver a mostrar FILTER y ENVELOPES' : 'Ampliar este panel sobre FILTER y ENVELOPES'}>{expanded ? '⤡ REDUCIR' : '⤢ AMPLIAR'}</button>
           </div>
-          <div className="synth-deck__body" role="tabpanel" key={`${deck}-${layer}`}>
-            {deck === 0 && (type === 5 ? <Dx7Editor layer={layer} /> : type === 6 ? <Mt32Editor layer={layer} /> : u.filter ? <OscSlotsDeck L={L} /> : <p className="hint deck-note">{engineLabel(type)} trae su propia voz: OSC B·C no aplica.</p>)}
-            {deck === 1 && (u.filter ? <FilterBlockDeck L={L} /> : <p className="hint deck-note">{engineLabel(type)} trae su propia voz: FILTRO 2 y ENV no aplican.</p>)}
-            {deck === 2 && <LfoDeck layer={layer} />}
-            {deck === 3 && <ModMatrixPanel layer={layer} />}
-            {deck === 4 && <Expression L={L} />}
-            {deck === 5 && <Voice L={L} />}
-            {deck === 6 && <Seq L={L} />}
-            {deck === 7 && <Inserts L={L} />}
-          </div>
+          <span className="srk-context" title="Capa en edición y su motor">
+            CAPA <b>{SYNTH_LAYER_NAMES[layer]}</b> · {d50 ? 'D-50' : engineLabel(type)}
+          </span>
+        </div>
+        <div id="srk-page" ref={pageRef} className={`srk-page srk-page--${page}`} role="tabpanel" aria-labelledby={`srk-tab-${page}`} key={`${page}-${layer}`}>
+          {page === 'src' && <SourceRow L={L} layer={layer} type={type} wave={wave} u={u} d50={d50} />}
+          {page === 'edit' && ownEditor}
+          {page === 'mod' && (
+            <div className="srk-motion">
+              <div className="srk-motion__lfo"><LfoDeck layer={layer} /></div>
+              <div className="srk-motion__matrix"><ModMatrixPanel layer={layer} /></div>
+              <div className="srk-motion__expr"><Expression L={L} stacked /></div>
+              <div className="srk-motion__voice"><VoiceModeGroup L={L} /></div>
+              <div className="srk-motion__seq"><Seq L={L} /></div>
+            </div>
+          )}
+          {page === 'fx' && <Inserts L={L} />}
         </div>
       </div>
     </div>
@@ -631,7 +836,7 @@ export default function SynthView() {
   const [layer, setLayer] = useState(0);
   return (
     <ModuleTabs module={1}>
-      <div className="view view--synth view--synth-v324">
+      <div className="view view--synth view--synth-v324 view--synth-rack">
         <PatchBar layer={layer} />
         <SynthWorkspace layer={layer} setLayer={setLayer} />
       </div>

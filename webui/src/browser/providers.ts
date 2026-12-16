@@ -2,7 +2,7 @@
 // module's existing routes: the browser only changes how sounds are found and organised.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
-import type { D50Bank, Dx7Bank, LibraryItem, Mt32Status, NamedPreset, SoundSummary } from '../api/types';
+import type { LibraryItem, NamedPreset, SoundSummary } from '../api/types';
 import { SYNTH_SYNTHESIS_TYPES } from '../data/constants';
 import { SYNTH_FACTORY } from '../data/synthFactory';
 import { SYNTH_FACTORY_ENGINES } from '../data/synthFactoryEngines';
@@ -37,17 +37,11 @@ export function useSynthSources(): Provider {
   const presetId = Math.round(useEngine(s => s?.params?.synthPresetId ?? 1));
   const user = useSynthPresetRef();
   const [userPresets, setUserPresets] = useState<(NamedPreset & { params?: unknown })[]>([]);
-  const [dx7, setDx7] = useState<Dx7Bank[]>([]);
-  const [d50, setD50] = useState<D50Bank[]>([]);
-  const [mt32, setMt32] = useState<Mt32Status | null>(null);
   const [loading, setLoading] = useState(true);
   const reload = useCallback(() => {
     setLoading(true);
     void Promise.allSettled([
       api.synthPresets().then(r => setUserPresets(r as (NamedPreset & { params?: unknown })[])),
-      api.dx7Banks().then(r => setDx7(r.banks)),
-      api.d50Banks().then(r => setD50(r.banks)),
-      api.mt32Status().then(setMt32),
     ]).finally(() => setLoading(false));
   }, []);
   useEffect(reload, [reload]);
@@ -79,35 +73,11 @@ export function useSynthSources(): Provider {
         remove: async () => { const r = await runAction(() => api.deleteSynthPreset(u.name), `«${u.name}» eliminado`); if (r) { await forgetKey(key); reload(); } return ok(r); },
       });
     }
-    for (const bank of dx7) {
-      bank.voices.forEach((voice, i) => out.push({
-        key: `synth:dx7:${bank.id}:${i}`, module: 'synth', origin: 'dx7', name: voice.trim() || `Voz ${i + 1}`,
-        number: String(i + 1).padStart(2, '0'), baseCategory: 'DX7', engine: 'DX7', needsLayer: true,
-        detail: `${bank.source === 'factory' ? '' : 'USUARIO · '}${bank.name}`, info: [['Cartucho', bank.name], ['Voz', String(i + 1)]],
-        load: async ctx => ok(await runAction(() => api.dx7Load(ctx.layer, bank.id, i), `DX7 · ${voice.trim()} → capa ${'ABCD'[ctx.layer]}`, true)),
-      }));
-    }
-    for (const bank of d50) {
-      for (const p of bank.patches) {
-        const n = `${Math.floor((p.n - 1) / 8) + 1}${((p.n - 1) % 8) + 1}`;
-        out.push({
-          key: `synth:d50:${bank.id}:${p.n}`, module: 'synth', origin: 'd50', name: p.name, number: n, baseCategory: 'D-50', engine: 'LA · MT-32',
-          detail: `${bank.name} · ${p.mode}`,
-          scopeNote: `Patch D-50 (${p.mode}) en LA · MT-32: cada tono es un timbre MT-32 editable en la capa A${p.mode === 'WHOLE' ? '' : ' (Upper) y B (Lower)'}; las demás capas se apagan.${mt32?.loaded ? '' : ' Sin ROMs del MT-32 no suena.'}`,
-          info: [['Banco', bank.name], ['Modo', p.mode], ['Upper', p.upper], ...(p.mode !== 'WHOLE' ? [['Lower', p.lower] as [string, string]] : [])],
-          load: async () => ok(await runAction(() => api.d50Load(bank.id, p.n), `D-50 · ${p.name}`, true)),
-        });
-      }
-    }
-    if (mt32?.loaded) {
-      mt32.sounds.forEach((name, i) => out.push({
-        key: `synth:mt32:${i}`, module: 'synth', origin: 'mt32', name, number: `${i < 64 ? 'A' : 'B'}${String((i % 64) + 1).padStart(2, '0')}`,
-        baseCategory: 'MT-32', engine: 'MT-32', needsLayer: true, detail: 'ROLAND MT-32',
-        load: async ctx => ok(await runAction(() => api.mt32Load(ctx.layer, i), `MT-32 · ${name} → capa ${'ABCD'[ctx.layer]}`, true)),
-      }));
-    }
+    // v46: the DX7 cartridges, the MT-32 timbres and the D-50 patches are the engines' own
+    // libraries: they are browsed only in their engine (SYNTH → FUENTE of a DX7 / LA · MT-32
+    // layer), never mixed with the synth patches here.
     return out;
-  }, [favorites, overrides, userPresets, dx7, d50, mt32, reload]);
+  }, [favorites, overrides, userPresets, reload]);
 
   const activeKey = user?.kind === 'USER' ? `synth:u:${user.name}` : user ? null : `synth:f:${presetId}`;
   return { items, loading, activeKey, reload };

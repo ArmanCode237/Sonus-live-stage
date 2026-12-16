@@ -317,32 +317,34 @@
 .legacy-fx > span { flex: 1 1 auto; }
 @container console (max-width: 1100px) { .fx-flow { grid-template-columns: 1fr; gap: 6px; } .fx-flow > div::after { display: none; } }
 
-/* v39 module side bar (ModuleTabs.tsx): EDITOR · KEYZONES · FX RACK as icon buttons in a
-   column on the left; the module's name on top, its output meter at the bottom. */
-.view.view--module { grid-template-columns: 74px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; }
-.module-nav { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; padding: 8px 6px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--inset); }
-.module-nav__name { padding: 2px 0 6px; text-align: center; font: 800 11px/1 var(--display, var(--font)); letter-spacing: .14em; color: #fff;
-  border-bottom: 1px solid var(--line); }
-.module-nav__item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 2px 8px; cursor: pointer;
-  font: 800 9px/1.1 var(--font); letter-spacing: .08em; color: var(--label); text-align: center;
-  background: linear-gradient(180deg, var(--surface-2-hi, #2a2e33), var(--surface-2, #1f2226)); border: 1px solid var(--surface-2-edge, var(--line)); border-radius: 8px;
-  box-shadow: inset 0 1px 0 #ffffff0d, 0 1px 2px #0008; transition: color .15s, border-color .15s, background .15s; }
-.module-nav__item:hover { color: #fff; border-color: var(--surface-2-edge-hi, var(--line-hi)); }
-.module-nav__item svg { width: 24px; height: 24px; }
-.module-nav__item.is-active { color: #fff; border-color: var(--section-accent); background: color-mix(in srgb, var(--section-accent) 16%, var(--surface-2, #1f2226));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--section-accent) 40%, transparent), 0 0 10px color-mix(in srgb, var(--section-accent) 25%, transparent); }
-.module-nav__item.is-active svg { color: var(--section-accent); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--section-accent) 70%, transparent)); }
-.module-nav__item.is-active::before { content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--led); box-shadow: var(--led-glow); }
-.module-nav__spacer { flex: 1 1 auto; }
-.module-nav__link { padding: 5px 2px; text-align: center; font: 800 9px/1.2 var(--font); letter-spacing: .06em; color: var(--cyan); text-decoration: none;
+/* v42 module bar (ModuleTabs.tsx): EDITOR · KEYZONES · FX RACK · LIBRERÍA as a strip ON TOP of
+   the module, so the only side bar on screen is the app's (FX/MIX · ZONES · LIBRARY · SETUP).
+   Module name on the left, the sections as tabs, links and the output meter on the right. */
+.view.view--module { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px; }
+.module-nav { display: flex; flex-direction: row; align-items: stretch; gap: 4px; min-width: 0; padding: 3px 6px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
+.module-nav__name { display: flex; align-items: center; padding: 0 14px 0 6px; margin-right: 4px; font: 800 11.5px/1 var(--display, var(--font));
+  letter-spacing: .16em; color: var(--section-accent, #fff); border-right: 1px solid var(--line); white-space: nowrap; }
+.module-nav__item { position: relative; display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 30px; padding: 0 16px; cursor: pointer;
+  font: 800 10.5px/1 var(--font); letter-spacing: .12em; color: var(--label); white-space: nowrap;
+  background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; transition: color .15s, border-color .15s, background .15s; }
+.module-nav__item:hover { color: #fff; background: color-mix(in srgb, var(--surface-2, #1f2226) 70%, transparent); }
+.module-nav__item svg { flex: none; width: 18px; height: 18px; }
+.module-nav__item.is-active { color: #fff; border-bottom-color: var(--section-accent); background: color-mix(in srgb, var(--section-accent) 13%, transparent); }
+.module-nav__item.is-active svg { color: var(--section-accent); }
+.module-nav__spacer { flex: 1 1 auto; min-width: 8px; }
+.module-nav__link { align-self: center; padding: 5px 10px; font: 800 9.5px/1.2 var(--font); letter-spacing: .08em; color: var(--cyan); text-decoration: none; white-space: nowrap;
   border: 1px solid color-mix(in srgb, var(--cyan) 40%, var(--line)); border-radius: 6px; }
 .module-nav__link:hover { color: #fff; border-color: var(--cyan); }
-.module-nav__meter .level-meter { padding: 4px 3px; border: 1px solid var(--line); border-radius: 6px; background: #0006; }
-.module-nav__meter .level-meter__label { font-size: 8.5px; }
-.module-nav__meter .level-meter { flex-direction: column; align-items: stretch; gap: 4px; }
-.module-nav__meter .level-meter__label { text-align: center; }
-.module-nav__meter .level-meter__track { min-width: 0; height: 6px; flex: none; }
+.module-nav__meter { align-self: center; flex: 0 1 190px; min-width: 120px; }
+.module-nav__meter .level-meter { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: #0006; }
+.module-nav__meter .level-meter__label { flex: none; font-size: 9px; letter-spacing: .08em; }
+.module-nav__meter .level-meter__track { flex: 1 1 auto; min-width: 0; height: 6px; }
+@container console (max-width: 1300px) {
+  .module-nav { padding-block: 2px; }
+  .module-nav__item { min-height: 26px; padding: 0 12px; gap: 6px; }
+  .module-nav__item svg { width: 16px; height: 16px; }
+}
 
 /* ===================== v40 rack MIXER (RackMixer.tsx) ===================== */
 /* One analog-console strip per source: ON + GAIN, five SEND rows, PAN, volume fader + meter. */
@@ -449,7 +451,7 @@
 [data-section="piano"] { --section-accent: var(--amber); }
 [data-section="synth"] { --section-accent: var(--cyan); }
 [data-section="organ"] { --section-accent: #ff7d5c; }
-[data-section] .module-nav__name { border-bottom: 2px solid var(--section-accent); }
+[data-section] .module-nav__name { border-bottom: 0; }
 
 /* ---------- v40 LIBRERÍA inside the module (temporary section of the side bar) ---------- */
 .sb-panel { display: flex; flex-direction: column; gap: 8px; min-height: 0; height: 100%; padding: 10px 12px 12px;
@@ -466,3 +468,30 @@ input, textarea, [contenteditable="true"], code, .selectable { -webkit-user-sele
    the body covers the cap's overhang, without changing the fader's look. */
 .fader__body { position: relative; cursor: ns-resize; touch-action: none; }
 .fader__body::before { content: ""; position: absolute; inset: -4px -12px; }
+
+/* ---------- v40 PANIC stays clickable above any dialog: ui/Modal.tsx draws one over the header's ---------- */
+.modal__panic { box-sizing: border-box; margin: 0; padding: 0; z-index: 1; display: grid; place-items: center; }
+
+/* ---------- v41 SETTINGS: category column + one sheet ---------- */
+.view.view--settings { display: grid; grid-template-columns: clamp(170px, 17%, 230px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+.settings-cats { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: auto; padding: 10px 8px; border-radius: 8px;
+  background: var(--surface-1); border: 1px solid var(--surface-1-edge); box-shadow: inset 0 1px 0 #ffffff0a, var(--panel-shadow); }
+.settings-cats__title { padding: 2px 6px 8px; margin-bottom: 2px; font: 800 10.5px/1 var(--display); letter-spacing: .18em; color: var(--muted); border-bottom: 1px solid var(--line); }
+.settings-cats__item { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 10px 8px 12px; cursor: pointer; text-align: left;
+  color: var(--label); background: transparent; border: 1px solid transparent; border-radius: 6px; transition: background .14s, border-color .14s, color .14s; }
+.settings-cats__item b { font: 800 11px/1.1 var(--font); letter-spacing: .1em; }
+.settings-cats__item small { font: 500 10.5px/1.25 var(--font-text); color: var(--muted); }
+.settings-cats__item:hover { color: #fff; background: var(--surface-1-hover); border-color: var(--surface-2-edge-hi); }
+.settings-cats__item.is-active { color: #fff; background: var(--select-bg); border-color: var(--select-edge); }
+.settings-cats__item.is-active::before { content: ""; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 2px; border-radius: 1px; background: var(--led); box-shadow: var(--led-glow); }
+.settings-cats__item.is-active small { color: var(--label); }
+.settings-cats__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.settings-body { padding: 10px; border-radius: 8px; background: #0000003d; box-shadow: inset 0 1px 4px #0006; display: flex; flex-direction: column; gap: 8px; }
+.settings-body > .settings-page { flex: 1 1 auto; min-height: 0; }
+.settings-body__title { display: flex; align-items: baseline; gap: 12px; margin: 0; padding: 0 2px 6px; font: 800 13px/1 var(--font); letter-spacing: .14em; color: #fff;
+  border-bottom: 1px solid #ffffff1f; }
+.settings-body__title small { font: 500 11px/1.2 var(--font-text); letter-spacing: .02em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@container console (max-width: 1100px) {
+  .view.view--settings { grid-template-columns: 150px minmax(0, 1fr); }
+  .settings-cats__item small { display: none; }
+}

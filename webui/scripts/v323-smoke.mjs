@@ -17,8 +17,9 @@ try {
   await post('/api/synth/factory/load', { id: 1 });
   await post('/api/synth/mod', { connections: [] });
   await p.goto(BASE + '/synth', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('.synth-workspace'); await p.waitForTimeout(900);
-  check(await p.locator('.mod-chip').count() === 16, 'MOD rail shows 16 sources');
+  check(await p.locator('.mod-bar .mod-chip').count() === 18, 'MOD bar shows 18 sources, including four macros');
   if (SHOTS) await p.screenshot({ path: SHOTS + 'sound.png' });
+  await p.locator('#srk-tab-src').click();   // v47: FUENTE · FILTROS · AMP
   // drag WHEEL onto the CUTOFF knob
   const cutKnob = p.locator('.synth-editor .knob', { has: p.locator('.knob__label', { hasText: /^CUTOFF$/ }) }).first();
   await p.locator('.mod-chip', { hasText: 'WHEEL' }).dragTo(cutKnob);
@@ -30,13 +31,13 @@ try {
   const resKnob = p.locator('.synth-editor .knob', { has: p.locator('.knob__label', { hasText: /^RESO$/ }) }).first();
   await p.locator('.mod-chip', { hasText: 'VELOCITY' }).dragTo(resKnob); await p.waitForTimeout(500);
   check(!(await get('/api/synth/mod')).connections.some(c => c.target === 'L1_res'), 'VELOCITY cannot be dropped on RESO (per-voice source)');
-  await p.locator('.synth-deck__tabs .tabs__tab', { hasText: 'MATRIZ' }).click(); await p.waitForTimeout(400);
-  check(await p.locator('.mod-row').count() >= 2, 'MATRIZ tab lists the connection');
+  await p.locator('.srk-tabs .srk-tab', { hasText: 'MOD' }).click(); await p.waitForTimeout(400);
+  check(await p.locator('.mod-row').count() >= 2, 'EXPRESIÓN · MOD · SEQ page lists the connection (matrix)');
   if (SHOTS) await p.screenshot({ path: SHOTS + 'mod.png' });
-  await p.locator('.synth-deck__tabs .tabs__tab', { hasText: 'SEQ' }).click(); await p.waitForTimeout(400);
   check(await p.locator('.seq__global .btn, .seq__global button').count() >= 2, 'SEQ shows SYNC CLOCK and SHARE PATTERN');
   if (SHOTS) await p.screenshot({ path: SHOTS + 'seq.png' });
   // v32.4 per-layer output GAIN: knob in MIXER · OUT, stored in the layer, badge on the layer tab
+  await p.locator('#srk-tab-src').click(); await p.waitForTimeout(300);   // v47: GAIN lives in AMPLIFICADOR
   check(await p.locator('.synth-editor .knob[data-param="L1_gain"]').count() === 1, 'layer A has its GAIN knob');
   await post('/api/param', { id: 'L1_gain', value: 6 }); await p.waitForTimeout(500);
   check(Math.round((await get('/api/state')).params.synthLayers[0].outGainDb) === 6, 'L1_gain writes the layer output gain');
@@ -50,17 +51,17 @@ try {
     && Math.round(eqL.eqGain[1]) === 6 && Math.round(eqL.eqFreq[1]) === 900 && Math.abs(eqL.eqQ[1] - 2) < .01, 'layer EQ parameters reach layer A');
   await post('/api/param', { id: 'L1_eqHpSlope', value: 36 }); await p.waitForTimeout(200);
   check((await get('/api/state')).params.synthLayers[0].eqHighPassSlope === 12, 'EQ slopes are 12 / 24 / 48 only');
-  await p.locator('.synth-deck__tabs .tabs__tab', { hasText: 'INSERTS' }).click(); await p.waitForTimeout(300);
+  await p.locator('.srk-tabs .srk-tab', { hasText: 'INSERTS' }).click(); await p.waitForTimeout(300);
   check(await p.locator('.synth-eq .knob[data-param="L1_eqG2"]').count() === 1 && await p.locator('.synth-eq .segmented__item').count() === 6, 'INSERTS shows the EQ (3 bands, HP / LP slopes 12-24-48)');
   for (const [id, v] of [['L1_eqOn', 0], ['L1_eqHp', 20], ['L1_eqHpSlope', 12], ['L1_eqLpSlope', 12], ['L1_eqG1', 0], ['L1_eqF1', 1100], ['L1_eqQ1', 1]]) await post('/api/param', { id, value: v });
   // v32.4 synth module GAIN (patch bar) and the visual meters
-  check(await p.locator('.patch-bar .knob[data-param="synthOutGainDb"]').count() === 1, 'patch bar has the synth GAIN knob');
+  check(await p.locator('.srk-side .srk-global .knob[data-param="synthOutGainDb"]').count() === 1, 'the side column GLOBAL has the synth GAIN knob');
   await post('/api/param', { id: 'synthOutGainDb', value: 3 }); await p.waitForTimeout(300);
   check(Math.round((await get('/api/state')).params.synthOutGainDb) === 3, 'synthOutGainDb writes the module output gain');
   await post('/api/param', { id: 'synthOutGainDb', value: 0 });
   const live = await get('/api/state');
   check(live.modulePeaks?.length === 3 && live.sourcePeaks?.length === 10, 'live state carries 3 module meters and 10 source meters');
-  check(await p.locator('.module-tabs .level-meter').count() === 1 && await p.locator('.layer-tab .level-meter').count() === 4, 'module OUT meter and one meter per layer tab');
+  check(await p.locator('.module-nav .level-meter').count() === 1 && await p.locator('.layer-tab .level-meter').count() === 4, 'module OUT meter and one meter per layer tab');
     // zones: LEARN LOW on synth layer B with a played key
   await p.goto(BASE + '/synth?tab=zones', { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(900);
   const rowB = p.locator('.zone-row', { hasText: 'LAYER B' });

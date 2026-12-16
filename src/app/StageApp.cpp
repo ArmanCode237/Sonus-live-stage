@@ -1,5 +1,6 @@
 #include "app/UserDataPaths.h"
 #include "dsp/Mt32Engine.h"
+#include "dsp/D50Engine.h"
 #include "app/StageApp.h"
 #include <random>
 #include <algorithm>
@@ -28,6 +29,15 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
         std::error_code ec; fs::create_directories(userRoms, ec);
         SonusDSP::Mt32Roms::load({projectRoms, userRoms});
         bootStep(SonusDSP::Mt32Roms::status().message.c_str());
+    }
+    {
+        // v45: the D-50's wave ROMs (the user's own dumps; PCM partials only: synth
+        // partials need none), decoded once before the synth layers create their engines.
+        const auto projectRoms = (fs::path(findUiDir()).parent_path() / "roms/d50").generic_string();
+        const auto userRoms = (stageUserDataDir() / "roms/d50").generic_string();
+        std::error_code ec; fs::create_directories(userRoms, ec);
+        SonusDSP::D50Pcm::load({projectRoms, userRoms});
+        bootStep(SonusDSP::D50Pcm::status().message.c_str());
     }
     // OSC listens on a fixed port: the app only (several plug-in instances would collide).
     if(!options_.plugin && SonusDSP::Edition::kCanMap) oscMapper.startOscServer(9000);
@@ -218,8 +228,9 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
         });
     }
     // v32.4 PANIC (mappable to a pad / footswitch) and MIDI CLOCK follow (persisted).
+    // v40: the same panic() as the PANIC button (it also centres the mod wheel now).
     engine.getRegistry().registerParam("panic",0.f,1.f,[this](float v){
-        if(v>=0.5f){ engine.setSustainPedal(false); engine.setPitchBend(0.f); engine.allNotesOff(); }
+        if(v>=0.5f) panic("mapping");
     });
     engine.getRegistry().registerParam("midiClockSync",0.f,1.f,[this](float v){
         engine.setMidiClockSync(v>=0.5f); saveSystemSettings();
@@ -229,18 +240,34 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
     sessionDir = stageUserDataDir()/"session";
     if(!options_.plugin){   // the DAW project is the plug-in's session (no lock / autosave)
         std::error_code ec; fs::create_directories(sessionDir,ec);
-        if(fs::exists(sessionDir/"running.lock") && fs::exists(sessionDir/"autosave.json")){
+        const fs::path pending=sessionDir/"recovery.json", autosave=sessionDir/"autosave.json";
+        if(fs::exists(sessionDir/"running.lock",ec) && fs::exists(autosave,ec)){
             // Set the crashed session aside: the new session's autosave must not overwrite it.
-            fs::rename(sessionDir/"autosave.json",sessionDir/"recovery.json",ec);
-            std::ifstream in(sessionDir/"recovery.json");
-            const json saved=json::parse(in,nullptr,false);
-            if(saved.is_object() && saved.contains("program")){
-                sessionRecovery={{"savedAt",saved.value("savedAt",std::string())},{"programName",saved.value("programName",std::string())}};
-                std::cout<<"[SESSION] La sesion anterior termino de forma inesperada: autoguardado disponible ("
-                         <<saved.value("savedAt",std::string("?"))<<")\n";
+            // v40: a recovery left for later is archived first, never overwritten.
+            std::string error;
+            bool freeSlot=!fs::exists(pending,ec) || archiveSessionFile(pending,error);
+            if(!freeSlot) std::cerr<<"[SESSION] no se pudo archivar la recuperacion pendiente: "<<error<<"\n";
+            bool kept=false;
+            if(freeSlot){
+                ec.clear(); fs::rename(autosave,pending,ec);
+                if(ec){ ec.clear(); kept=fs::copy_file(autosave,pending,fs::copy_options::overwrite_existing,ec) && !ec; }
+                else kept=true;
+                if(!kept) std::cerr<<"[SESSION] no se pudo apartar el autoguardado: "<<ec.message()<<"\n";
+            }
+            // The pending recovery could not be moved: keep the new one in the archive instead.
+            if(!kept) kept=archiveSessionFile(autosave,error);
+            if(!kept){
+                autosaveBlocked=true;   // never overwrite the only copy of the crashed session
+                std::cerr<<"[SESSION] autoguardado desactivado en esta sesion para no perder "<<autosave.string()<<": "<<error<<"\n";
             }
         }
-        std::ofstream(sessionDir/"running.lock")<<"running\n";
+        // A pending recovery (this crash, or one left for later) is offered on every start.
+        sessionRecovery=readRecoveryInfo();
+        if(!sessionRecovery.is_null())
+            std::cout<<"[SESSION] Recuperacion de sesion pendiente ("<<sessionRecovery.value("savedAt",std::string("?"))<<")\n";
+        std::ofstream lockFile(sessionDir/"running.lock");
+        lockFile<<"running\n";
+        if(!lockFile) std::cerr<<"[SESSION] no se pudo escribir running.lock: no se detectaran cierres inesperados\n";
     }
     // Studio inserts are configurable slots. Only parameter values and bypass can
     // be mapped in real time; FX type changes require building a DSP off-thread.
@@ -980,8 +1007,43 @@ void StageApp::maintenanceTick(){
     instPool.trimUnused(sampleMemoryBudgetMB);
 }
 
+// v40: moves a session file to session/recovery-archive/recovery-<date>.json (rename, or copy +
+// remove across volumes). Returns false (and the reason) without touching the source on failure.
+bool StageApp::archiveSessionFile(const fs::path& file, std::string& error){
+    std::error_code ec;
+    const fs::path dir=sessionDir/"recovery-archive";
+    fs::create_directories(dir,ec);
+    if(ec){ error=ec.message(); return false; }
+    const std::time_t t=std::time(nullptr);
+    std::tm tm{};
+#if defined(_WIN32)
+    localtime_s(&tm,&t);
+#else
+    localtime_r(&t,&tm);
+#endif
+    char stamp[32]; std::strftime(stamp,sizeof stamp,"%Y%m%d-%H%M%S",&tm);
+    fs::path target=dir/("recovery-"+std::string(stamp)+".json");
+    for(int n=2; fs::exists(target,ec) && n<1000; ++n) target=dir/("recovery-"+std::string(stamp)+"-"+std::to_string(n)+".json");
+    ec.clear(); fs::rename(file,target,ec);
+    if(!ec) return true;
+    ec.clear();
+    if(!fs::copy_file(file,target,ec) || ec){ error=ec ? ec.message() : "copia fallida"; return false; }
+    fs::remove(file,ec);
+    if(ec){ error="copiado a "+target.string()+" pero no se pudo quitar el original: "+ec.message(); return false; }
+    return true;
+}
+
+json StageApp::readRecoveryInfo(){
+    std::ifstream in(sessionDir/"recovery.json");
+    if(!in) return nullptr;
+    const json saved=json::parse(in,nullptr,false);
+    if(!saved.is_object() || !saved.contains("program")) return nullptr;
+    return json{{"savedAt",saved.value("savedAt",std::string())},{"programName",saved.value("programName",std::string())}};
+}
+
 void StageApp::autosaveSessionIfNeeded(bool force){
     if(!SonusDSP::Edition::kCanSave) return;   // demo: nothing persists between sessions
+    if(autosaveBlocked) return;                 // v40: would overwrite the crashed session's only copy
     const uint64_t rev=paramRevCounter.load(), epoch=editEpoch.load();
     if(rev==autosaveRev && epoch==autosaveEpoch) return;
     const auto now=std::chrono::steady_clock::now();

@@ -1525,6 +1525,7 @@ void StagePianoEngine::render(float* outInterleavedStereo, unsigned int numFrame
     auto forceAllNotesOff = [&]() {
         // Panic / INIT / CC 120-123: every voice fades out (18 ms piano, 12 ms synth,
         // 7 ms organ) instead of being cut mid-waveform. Effect tails ring out.
+        allNotesOffProcessed_.fetch_add(1, std::memory_order_relaxed);   // v40 PANIC telemetry
         for (auto& held:monoHeldKeys_) held.clear();
         heldRouteMask_.fill(0);                       // v33: no note is held any more
         lastSampleMidi_.fill(-1);
@@ -1629,6 +1630,9 @@ void StagePianoEngine::render(float* outInterleavedStereo, unsigned int numFrame
     const float midiMod = modWheel_.load(std::memory_order_relaxed);
     for (auto& synthLayer : multiSynth_.layers) {
         synthLayer.performancePitchBendSemis = midiBend * 2.f + moduleTune(1)*.01f;
+        synthLayer.performancePitchBend = midiBend;
+        synthLayer.performanceTuneSemis = moduleTune(1)*.01f;
+        synthLayer.performanceAftertouch = aftertouch_.load(std::memory_order_relaxed);
         synthLayer.performanceModWheel = midiMod;
         multiSynth_.modBend = midiBend;
         multiSynth_.modAftertouch = aftertouch_.load(std::memory_order_relaxed);

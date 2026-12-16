@@ -1,7 +1,7 @@
 # Sonus Live Stage · Guía de uso · versión 1.2.1
 
 Sonus Live Stage es un instrumento de escenario con tres módulos que suenan a la vez:
-**PIANO** (hasta 5 capas de muestras), **SYNTH** (4 capas con 4 motores: sustractiva, wavetable, FM · DX7 y LA · MT-32)
+**PIANO** (hasta 5 capas de muestras), **SYNTH** (4 capas con 4 motores: sustractiva, wavetable, FM · DX7 y D-50)
 y **ORGAN** (drawbars, percusión y rotary). Funciona como aplicación de Windows y como plug-in VST3 dentro de tu DAW.
 
 > Para compilar la aplicación consulta [COMPILAR.md](COMPILAR.md). Licencia y componentes de terceros: [NOTICE.md](../NOTICE.md).
@@ -21,7 +21,7 @@ y **ORGAN** (drawbars, percusión y rotary). Funciona como aplicación de Window
 | **Buscador del synth** | Cada resultado indica si reemplaza **todo el synth** (PATCH A–D) o **solo una capa** (→ CAPA), y hay un filtro **QUÉ REEMPLAZA** (sección 4). |
 | **Biblioteca** | Cada campo que pide una carpeta o un archivo tiene su propio botón **EXPLORAR…** (sección 2). |
 | **Pantalla** | Todos los textos, botones y pantallas siguen el tamaño de la interfaz (sección 2). Tipografías nuevas incluidas en la app (se ven igual en cualquier equipo) y pantallas de valor rediseñadas. |
-| **Synth** | Editor reorganizado: FUENTE → OSCILADOR → SALIDA → FILTRO → AMPLIFICADOR, y solo se muestran los controles que hacen algo con el motor elegido. Osciladores con mucho menos aliasing en notas agudas (sección 6). |
+| **Synth** | Editor reorganizado: OSCILADOR + FILTRO → envolventes → barra MOD y pestañas, con una columna GLOBAL para lo que afecta a A–D, y solo se muestran los controles que hacen algo con el motor elegido. Osciladores con mucho menos aliasing en notas agudas (sección 6). |
 | **Carga de samples** | La app y el VST3 comparten la caché sin invalidarse entre sí: ya no se vuelven a decodificar los pianos al cambiar de uno a otro. |
 | **Editar parámetros** | Las perillas y faders avanzan en unidades enteras (TUNE de 1 en 1 ct, volumen de 1 en 1 %). **Clic en el valor** para escribirlo con decimales; **Shift** para ajuste fino (sección 2). |
 
@@ -57,7 +57,7 @@ instrumentos y las ROMs no se incluyen: tú aportas las tuyas (ver la sección 1
    - Usa **ASIO** si tu interfaz lo tiene, o **WASAPI** si no.
    - Elige la frecuencia de muestreo y el buffer (128 o 256 muestras es un buen punto de partida en directo) y pulsa **APLICAR**. **TONO DE PRUEBA** comprueba que suena.
 2. **Teclado MIDI:** en el mismo **SETTINGS → AUDIO · MIDI**, panel **MIDI INPUTS**, activa tu teclado.
-   - El indicador **MIDI** de la cabecera se pone verde.
+   - El indicador **MIDI** de la barra de estado se pone verde.
    - Si lo desconectas y lo vuelves a conectar, Live Stage lo reabre solo.
 3. **Muestras:** en **LIBRARY → SAMPLE SOURCES**:
    1. elige **CARPETA** (o **ARCHIVO** para un solo instrumento);
@@ -65,7 +65,7 @@ instrumentos y las ROMs no se incluyen: tú aportas las tuyas (ver la sección 1
    3. pulsa **AÑADIR**.
 
    Las muestras originales nunca se copian ni se modifican. La primera carga de algunos formatos se convierte a una caché PCM y puede tardar; a partir de ahí, las cargas son rápidas. **PREPARAR BIBLIOTECA** lo hace por adelantado para toda la biblioteca.
-4. **Prueba:** pulsa **KEYS** en la cabecera para mostrar el teclado en pantalla, o toca tu teclado.
+4. **Prueba:** pulsa **TECLADO** en la barra de estado (abajo a la derecha) para mostrar el teclado en pantalla, o toca tu teclado.
 
 **Tamaño de la interfaz:** en **SETTINGS → PANTALLA**.
 - **AUTO** adapta la consola a la ventana en cualquier resolución.
@@ -76,7 +76,7 @@ instrumentos y las ROMs no se incluyen: tú aportas las tuyas (ver la sección 1
   - **OFF:** medidores apagados.
 
   Si el equipo va justo o se traba, usa REDUCIDAS u OFF. El sonido no cambia.
-- El selector de tema (**STAGE** / **STUDIO DARK**) cambia el color del chasis.
+- El selector de tema (**STAGE** / **STUDIO DARK**) cambia el color del chasis. Es el único sitio donde se cambia el aspecto (ya no hay botón de tema en la cabecera).
 - Es una preferencia de este equipo: no cambia ningún sonido ni Program.
 
 **Ajustar perillas y faders**
@@ -108,17 +108,29 @@ Cada perilla y fader muestra su valor en una pequeña pantalla. Hay dos formas d
 - También puedes escribir la unidad: `250 ms`, `1.5 s`, `2k` (2 kHz), `440 Hz`, `-3 dB`, `L30` / `R20` / `C` (panorama), `ON` / `OFF`. Vale la coma o el punto decimal.
 - Si el texto no se entiende, el recuadro se marca en ámbar y sigue abierto para corregirlo.
 - Los valores fuera de rango se ajustan al mínimo o máximo del parámetro.
+- **Volúmenes (0–100):**
+  - MASTER, PIANO, SYNTH, ORGAN, las capas de piano y las capas del synth se leen de 0 a 100, la posición en su recorrido real; escribe 0–100 igual que lo ves;
+  - el sonido y lo guardado no cambian;
+  - la ganancia unidad se lee como **67**, porque el recorrido llega por encima de ella;
+  - las ganancias y EQ siguen en dB y los medidores en dBFS.
+
+**Navegación**
+- **Barra superior:** los instrumentos **PERFORM · PIANO · SYNTH · ORGAN**.
+- **Barra lateral izquierda:** las herramientas **FX/MIX · ZONES · LIBRARY** y, abajo y separado, **SETTINGS** (SETUP).
+- **Barra de estado (abajo):**
+  - muestra **MOTOR** (conectado o no), **ENLACE** (LIVE o HTTP), **MIDI** (puertos abiertos), **VOICES**, **DSP**, **XRUN** y **PEDAL**;
+  - a la derecha están los conmutadores **MAP** y **TECLADO**;
+  - si la ocultas en SETTINGS → SISTEMA, solo aparece cuando hay un problema: motor desconectado, audio reintentando, XRUN o DSP al límite.
+- La interfaz elige sola una densidad según el tamaño de la ventana: **COMPACT** (ventanas pequeñas y plugin), **STANDARD** o **EXPANDED** (pantallas grandes). SETTINGS → PANTALLA muestra cuál está activa.
 
 **Cabecera (siempre visible)**
 
 | Control | Qué hace |
 |---|---|
-| PERFORM · PIANO · SYNTH · ORGAN · FX/MIX · ZONES · LIBRARY · SETTINGS | Páginas |
-| MIDI · DSP · LIVE | Teclados conectados, carga de CPU del audio y estado del motor |
-| BPM · EXT · TAP | Tempo maestro: escribe el valor, sigue el **MIDI CLOCK** externo (**EXT**) o marca el pulso (**TAP**) |
-| **PANIC** | Corta todas las notas, suelta el pedal y centra el pitch bend |
-| **MAP** | Modo de mapeo: resalta los controles que se pueden asignar a MIDI / OSC |
-| **KEYS** | Muestra u oculta el teclado de 88 teclas en pantalla |
+| PERFORM · PIANO · SYNTH · ORGAN | Páginas de los instrumentos |
+| BPM · EXT · TAP | Tempo maestro en una sola cápsula: el punto parpadea con el pulso; haz clic en el número, escribe el valor y pulsa Enter; **EXT** sigue el **MIDI CLOCK** externo (LED ámbar = esperando, verde = recibiendo) y **TAP** marca el pulso |
+| **PANIC** | Botón discreto (contorno gris; se vuelve rojo al pasar el puntero). Apaga todas las notas con un fundido corto (sin chasquidos), suelta el pedal y centra el pitch bend y la rueda de modulación. No espera a cargas ni guardados en curso, y funciona también con un diálogo abierto. El botón confirma cuando el audio lo aplicó; si no llega la confirmación, avisa |
+| **TECLADO** (barra de estado, abajo a la derecha) | Muestra u oculta el teclado de 88 teclas en pantalla |
 | **Logo** | Abre **ACERCA DE**: versión, licencia, créditos, tu carpeta de datos y el botón **APOYAR** (se abre en tu navegador) |
 
 ---
@@ -127,6 +139,8 @@ Cada perilla y fader muestra su valor en una pequeña pantalla. Hay dos formas d
 
 PERFORM reúne todo lo necesario en directo. Para la edición profunda, cada módulo tiene un **EDIT ↗** que abre su página.
 
+Los cuatro volúmenes principales están siempre a la vista, a la derecha de la cabecera de su panel: **VOL** de PIANO, SYNTH y ORGAN, y **MASTER**.
+
 **PIANO (izquierda)**
 - **Instrumentos:** el selector de categoría con **◀ ▶** recorre los instrumentos, y **BROWSER** abre el buscador (sección 4).
 - **Capas L1–L5:**
@@ -134,7 +148,7 @@ PERFORM reúne todo lo necesario en directo. Para la edición profunda, cada mó
   - pulsa el nombre para cargar otro sonido en esa capa;
   - **×** vacía la capa y la perilla **LEVEL** controla su nivel;
   - debajo del nombre aparecen su rango de teclas y, si existe, su desplazamiento (p. ej. `+1 OCT -3 ST`).
-- **KEYZONES** muestra el reparto de teclas y **QUICK EDIT** los ajustes rápidos de la capa seleccionada.
+- **QUICK EDIT** muestra los ajustes rápidos de la capa seleccionada. El reparto de teclas (KEYZONES) se edita en **PIANO → KEYZONES**; PERFORM ya no lo muestra.
 
 **Centro**
 - **Pantalla del Program:**
@@ -142,18 +156,20 @@ PERFORM reúne todo lo necesario en directo. Para la edición profunda, cada mó
   - qué suena en cada módulo, incluido el nombre del preset de synth u órgano (o su origen: USUARIO, D-50…);
   - capas activas y voces sonando.
 - **MASTER:**
-  - nivel de cada módulo y nivel MASTER;
+  - el volumen MASTER está en la cabecera del panel;
+  - cada módulo tiene su tecla de encendido y su medidor de salida; en **OUTPUT** están PAN y TUNE;
   - **TRANSPOSE** (±12 semitonos) y **OCTAVE SHIFT** (±2 octavas): pulsa **−** o **+**. La pantalla se ilumina en ámbar cuando no están en 0, para que veas de un vistazo que el teclado está desplazado;
   - **KB TOUCH**: pulsa la tecla para pasar por **LIGHT → NORMAL → HEAVY**. El LED encendido indica la respuesta activa (LIGHT suena fuerte con poca fuerza, HEAVY pide tocar más fuerte);
   - **SOFT REL**: apagado de notas más suave.
 - **PROGRAM MEMORY · 8 SLOTS:**
+  - cada pad muestra el número y el nombre del Program; el activo se ilumina;
   - pulsa un pad para recuperar ese Program;
   - para guardar: **STORE** y después el pad de destino;
   - **INIT** reinicia el sonido actual sin borrar ningún Program.
 
-**SYNTH (derecha arriba):** categoría con **◀ ▶**, **BROWSER**, **★** (favorito) y las capas **A–D**. Las perillas son **LEVEL** y **TIMBRE**.
+**SYNTH (derecha arriba):** categoría con **◀ ▶**, **BROWSER**, **★** (favorito) y las capas **A–D**. **VOL** está en la cabecera y **TIMBRE** en el panel.
 
-**ORGAN (derecha abajo):** **BROWSER**, **ROTARY** (la pantalla indica SLOW o FAST), **LEVEL**, **DRIVE** y los 9 drawbars.
+**ORGAN (derecha abajo):** **BROWSER**, **ROTARY** (la pantalla indica SLOW o FAST), **DRIVE** y los 9 drawbars; **VOL** está en la cabecera.
 
 > Un **Program** guarda todo: capas de piano con sus muestras y ajustes, synth, órgano, efectos, zonas y sus propios mapeos.
 > Si cambias algo y no lo guardas con STORE, el indicador de cambios sin guardar te lo recuerda.
@@ -164,9 +180,11 @@ PERFORM reúne todo lo necesario en directo. Para la edición profunda, cada mó
 
 El mismo buscador sirve para piano, synth y órgano. Se abre desde **BROWSER** en PERFORM o en la página del módulo.
 
+- **Synth:** solo patches completos (fábrica, editados, usuario). Las voces DX7, los timbres MT-32 y los patches D-50 no aparecen aquí: se eligen en **SYNTH → FUENTE** de una capa FM · DX7 o D-50 (v46).
 - **Columna izquierda (filtros):**
-  - **ORIGEN:** fábrica, editado, usuario, DX7, D-50, MT-32, sonidos del piano (**DEL ARCHIVO** / **GUARDADO**) y performances;
-  - **QUÉ REEMPLAZA** (cuando el módulo mezcla los dos tipos): todo el módulo o solo una capa;
+  - **ORIGEN:** fábrica, editado, usuario, sonidos del piano (**DEL ARCHIVO** / **GUARDADO**) y performances;
+  - **QUÉ REEMPLAZA** (piano): performances completas o sonidos para una capa;
+  - **CARTUCHOS / BANCOS** (synth, sección VOCES POR CAPA): cada cartucho DX7 o banco MT-32 por separado;
   - **★ FAVORITOS** y **⟲ RECIENTES**;
   - **CATEGORÍAS** (tipos de sonido) y, separadas debajo, las **COLECCIONES** (DX7, D-50, MT-32…);
   - **MOTOR / FORMATO** y **ETIQUETAS**.
@@ -202,7 +220,7 @@ El mismo buscador sirve para piano, synth y órgano. Se abre desde **BROWSER** e
 
 | Etiqueta en el resultado | Qué hace al cargarlo |
 |---|---|
-| **PATCH A–D** (presets de fábrica, de usuario y patches D-50) | Reemplaza todo el synth: las 4 capas, macros, LFO, modulación y efectos. Un patch **D-50** reparte sus tones en las capas A–D y apaga las que no usa |
+| **PATCH A–D** (presets de fábrica, de usuario y patches D-50) | Reemplaza todo el synth: las 4 capas, macros, LFO, modulación y efectos. Un patch **D-50** se carga entero en la capa A con el motor D-50 (Upper + Lower, key mode, chorus, EQ y reverb) y apaga B–D |
 | **→ CAPA B** (voces DX7 y MT-32) | Solo cambia la capa elegida. Las otras capas, las macros y los efectos no cambian |
 
 ---
@@ -254,7 +272,12 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
   - **◀ ▶** recorren los 128 presets de fábrica (ver «Banco de fábrica» más abajo);
   - **BROWSER** abre el buscador y **★** marca favorito;
   - **GUARDAR** crea un **preset nuevo de usuario** o guarda la edición sobre el preset de fábrica (el original se puede restaurar);
+  - **PRESETS** abre el gestor de tus presets del synth:
+    - **CREAR:** guarda el sonido actual como preset nuevo, o **NUEVO DESDE CERO** (dos clics) para empezar un patch vacío;
+    - **EDITAR:** **CARGAR Y EDITAR** abre el preset en el editor con sus 4 capas; después **GUARDAR CAMBIOS** lo sobrescribe;
+    - **RENOMBRAR**, **DUPLICAR** y **BORRAR** (pide confirmación) en cada preset de la lista;
   - el nombre del preset de usuario aparece en esta pantalla y en PERFORM, también tras reiniciar o recuperar un Program.
+  - a la derecha, **VOL** es el volumen del synth (0–100);
   - **INIT PATCH** empieza un patch desde cero:
     - reinicia por completo las 4 capas: A queda con una onda SAW básica y B–D quedan limpias y apagadas;
     - también reinicia macros, matriz, LFO, SEQ, inserts, EQ, efectos y asignaciones;
@@ -270,24 +293,39 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
     - los favoritos, etiquetas y contadores de uso de los presets de fábrica antiguos se descartan, porque los números ahora son otros presets;
     - los Programs que usaban un preset de fábrica suenan igual que antes (guardan el sonido completo) y muestran su nombre antiguo con la marca **BANCO V38**.
 - **INIT de cada capa:** cada pestaña A–D tiene su botón **INIT**, que también pide dos clics. Devuelve solo esa capa a una onda SAW básica: oscilador, filtro, envolventes, SEQ, inserts, EQ y su LFO. Las demás capas no cambian. **COPY / PASTE** copian una capa a otra.
+- **Estructura de la página (v47):** todo cabe en una pantalla, sin desplazarse.
+  - **Arriba**, la barra del patch: encendido, **◀ ▶**, pantalla del patch, BROWSER, ★, GUARDAR, PRESETS, INIT PATCH y VOL.
+  - **Columna izquierda** (siempre a la vista, en cualquier página o capa):
+    - **CAPAS A–D**, cada una con LED, motor, rango de teclas, **LEVEL** (0–100), medidor e **INIT**;
+    - **COPY / PASTE**;
+    - **GLOBAL · A–D** (afecta a las cuatro capas): **MAC 1–4** (macros; se asignan arrastrando su chip M1–M4 a un knob), **GAIN**, **BRIGHT**, **PAN**, **TUNE**, **WHL CUT**, **WHL AMP** y los medidores de pitch bend (**PB**) y rueda (**MW**);
+    - **MODULACIÓN**: todas las fuentes arrastrables (LFO A–D, control, por voz y **M1–M4**). El LFO de la capa activa aparece resaltado.
+  - **Pestañas del editor (3 en SUSTRACTIVA y WAVETABLE):** **FUENTE · FILTROS · AMP** · **EXPRESIÓN · MOD · SEQ** · **INSERTS / EQ**. A la derecha se indica la capa en edición y su motor. El synth recuerda la última pestaña (si guardaba una pestaña antigua, abre la página que ahora la contiene).
+  - **FUENTE · FILTROS · AMP:** tres columnas en el orden de la señal; cada una tiene arriba sus propias sub-pestañas, que recuerdan la última elegida:
+    - **1 · FUENTE:** motor, forma de onda o wavetable y **OSC A** (pantalla, MEZCLA, PULSO o WAVETABLE y **AFINACIÓN**) · **OSC B · C** (mezclador y los dos osciladores extra) · **UNISON**. El LED de OSC B · C y de UNISON se enciende si están en uso;
+    - **2 · FILTROS:** **FILTRO 1** (tipo, pantalla, knobs y su **envolvente de filtro**) · **FILTRO 2 · SHAPER** (filtro 2 y waveshaper);
+    - **3 · AMPLIFICADOR:** gráfica y faders **A D S R**, VEL→AMP, **LEVEL, PAN y GAIN** de la capa y el motor ANALOG / DIGITAL de la envolvente.
+  - **EXPRESIÓN · MOD · SEQ:** los cuatro **LFO** y la **matriz** de conexiones (si hay muchas, solo la lista se desplaza dentro de su recuadro); rueda de modulación, ATTACK TRANSIENT, DYNAMICS y **MODE · GLIDE**; y el **secuenciador** abajo, con los 16 pasos (▲ valor ▼ · ACC · SLD · REST).
+  - **INSERTS / EQ:** EQ de la capa y sus efectos de inserción.
+  - Los títulos de los recuadros quedan dentro del recuadro, en su primera línea (antes se dibujaban sobre el borde y la línea los cruzaba).
 - **Capas A–D:** cada capa tiene su propio motor. El editor sigue el recorrido de la señal, con un color por etapa:
 
 | Tarjeta | Qué contiene |
 |---|---|
-| **1 · FUENTE** (ámbar) | Botones del **motor**: **SUSTRACTIVA**, **WAVETABLE**, **FM · DX7** y **LA · MT-32**. Debajo, la **forma de onda** (agrupada en CLÁSICAS, ANALÓGICAS, ENSEMBLE, DIGITALES y ADITIVAS) o la **wavetable** (con **IMPORTAR** a su lado) |
-| **OSCILADOR** | La **pantalla OSC** grande con la forma que suena (en las wavetables, el ciclo real en la posición elegida, con morph y distorsión) y, a su lado, solo los controles que usa la onda o el motor: **MEZCLA** (SAW / PULSE / SUB / NOISE en JUNO, JUPITER y TRIPLE VCO), **OSC 2**, **PULSO** (PW, PWM), **WAVETABLE**, **MORPH ESPECTRAL** y **DISTORSIÓN DE FASE** |
-| **SALIDA** | DRIVE (antes del filtro), LEVEL, PAN y GAIN de la capa |
-| **2 · FILTRO** (cian) | **FILTRO 1** con 15 tipos agrupados (SVF 12 dB, ladder y SVF 24 dB, K35, DIODE, COMB +/−, VOWEL) y su envolvente (AMOUNT y los faders **A D S R**) |
-| **3 · AMPLIFICADOR** (verde) | Envolvente de amplitud con faders **A D S R** y VEL→AMP |
+| **1 · OSCILADOR** (ámbar) | Arriba, los botones del **motor** (**SUSTRACTIVA**, **WAVETABLE**, **FM · DX7**, **D-50**) y la **forma de onda** (agrupada en CLÁSICAS, ANALÓGICAS, ENSEMBLE, DIGITALES y ADITIVAS) o la **wavetable** (con **IMPORTAR** a su lado). Debajo, la **pantalla OSC** grande con la forma que suena (en las wavetables, el ciclo real en la posición elegida, con morph y distorsión) y, a su lado, solo los controles que usa la onda o el motor: **MEZCLA** (SAW / PULSE / SUB / NOISE en JUNO, JUPITER y TRIPLE VCO), **OSC 2**, **PULSO** (PW, PWM), **WAVETABLE**, **MORPH ESPECTRAL** y **DISTORSIÓN DE FASE** |
+| **2 · FILTRO 1** (cian, a la derecha del oscilador) | 15 tipos agrupados (SVF 12 dB, ladder y SVF 24 dB, K35, DIODE, COMB +/−, VOWEL), sus knobs y **DRIVE** (saturación antes del filtro) |
+| **ENVOLVENTE DE FILTRO** | Gráfica, AMOUNT y los faders **A D S R** |
+| **3 · AMPLIFICADOR** (verde) | Envolvente de amplitud con faders **A D S R**, VEL→AMP y **LEVEL, PAN y GAIN** de la capa |
 
-  - **DX7 y MT-32:** el sonido sale de su propia voz (operadores y envolventes del DX7, timbre del MT-32), así que no se muestran el filtro ni las envolventes del synth. La primera pestaña inferior pasa a ser su **editor** (ver abajo) y ocupa todo ese espacio.
-    - La tarjeta de la voz es compacta: pantalla con el nombre, **◀ ▶** para pasar a la voz anterior / siguiente del cartucho (o al timbre anterior / siguiente del MT-32), el cartucho, el buscador e **IMPORTAR .SYX**.
-    - **VOCES ▾** (DX7) o **TIMBRES ▾** (MT-32) abre la lista encima del editor; al escribir en el buscador se abre sola con los resultados. Sigue abierta mientras pruebas voces y se cierra con **Esc**, con **✕** o con un clic fuera.
-    - Sin ROMs del MT-32, la tarjeta lo avisa en una línea y **DÓNDE COLOCARLAS ▾** muestra las carpetas.
-  - **Recursos:** una capa apagada no recibe notas ni consume CPU (tampoco sus efectos de inserción). El emulador **MT-32** solo se carga mientras una capa encendida usa LA · MT-32, y se libera al cambiar de motor o apagar la capa; al encenderla tarda unos milisegundos en estar listo.
+  - **DX7, MT-32 y D-50:** el sonido sale de su propia voz (operadores y envolventes del DX7, timbre del MT-32, patch del D-50), así que no usan el filtro ni las envolventes del synth.
+    - **FM · DX7 (v48)** tiene tres pestañas. La primera, **DX7 · VOZ Y OPERADORES**, reúne en una sola pantalla el motor, la voz, la **AFINACIÓN** y la **SALIDA** arriba; en medio, los datos globales de la voz (nombre, algoritmo, feedback…), la **PITCH EG** y el **LFO**; y debajo, los **6 operadores**. Después vienen **EXPRESIÓN · MOD · SEQ** e **INSERTS / EQ**.
+    - **D-50** tiene cuatro pestañas: **D-50 / PATCH** (motor, AFINACIÓN, cartuchos y patches, SALIDA), **D-50 EDIT**, **EXPRESIÓN · MOD · SEQ** e **INSERTS / EQ**.
+    - La tarjeta de la voz es compacta: pantalla con el nombre, **◀ ▶** para pasar a la voz anterior / siguiente del cartucho el cartucho, el buscador e **IMPORTAR .SYX**.
+    - **VOCES ▾** (DX7) abre la lista encima del editor; al escribir en el buscador se abre sola con los resultados. Sigue abierta mientras pruebas voces y se cierra con **Esc**, con **✕** o con un clic fuera.
+  - **Recursos:** una capa apagada no recibe notas ni consume CPU (tampoco sus efectos de inserción). El emulador **MT-32** (solo para patches antiguos con timbres MT-32) solo se carga mientras una capa encendida lo usa, y se libera al cambiar de motor o apagar la capa; al encenderla tarda unos milisegundos en estar listo.
   - Los motores que se quitaron (FM 2-OP, FM4, LA HYBRID y LA32) se convierten solos al abrir un patch antiguo: FM 2-OP y FM4 pasan a SUSTRACTIVA con un OSC B en modo FM, LA HYBRID a WAVETABLE y LA32 a SUSTRACTIVA con ladder.
   - Los osciladores trabajan a **doble frecuencia de muestreo** internamente: las notas agudas suenan limpias, sin frecuencias espurias metálicas.
-  - **UNISON (pestaña VOICE):** en SUSTRACTIVA y WAVETABLE el unison va **dentro del oscilador**: hasta **16 copias** del oscilador principal en una sola voz, así que no gasta polifonía (8 notas con 16 copias siguen siendo 8 voces). Las copias comparten filtro y envolventes; OSC B y OSC C suenan una sola vez.
+  - **UNISON (página FUENTE, debajo del oscilador):** en SUSTRACTIVA y WAVETABLE el unison va **dentro del oscilador**: hasta **16 copias** del oscilador principal en una sola voz, así que no gasta polifonía (8 notas con 16 copias siguen siendo 8 voces). Las copias comparten filtro y envolventes; OSC B y OSC C suenan una sola vez.
     - **VOICES:** número de copias (1-16). Con DETUNE en 0 suenan en fase, al mismo volumen que una sola.
     - **DETUNE:** desafinación de las copias de los extremos, en cents.
     - **SPREAD:** reparto estéreo. Con SPREAD en 0 el sonido es mono.
@@ -334,12 +372,36 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
 
 ### Editores DX7 y MT-32
 
-- Con el motor **FM · DX7**, la pestaña **EDITOR DX7** edita la voz completa: nombre, algoritmo, feedback, transposición, operadores encendidos y, por operador, nivel, coarse / fine, detune, modo, velocidad, envolvente (R1–R4, L1–L4) y escalado; además la PITCH EG y el LFO. Suena al instante y se guarda con el patch.
-- Con el motor **LA · MT-32**, la pestaña **EDITOR MT-32** edita el timbre completo: estructuras de los parciales, parciales encendidos y, por parcial, WG, pitch env, LFO, TVF y TVA.
+- Con el motor **FM · DX7**, la página **DX7 · VOZ Y OPERADORES** edita la voz completa: nombre, algoritmo, feedback, transposición, operadores encendidos y, por operador, nivel, coarse / fine, detune, modo, velocidad, envolvente (R1–R4, L1–L4) y escalado; además la PITCH EG y el LFO. Suena al instante y se guarda con el patch.
+- En una capa antigua con un timbre MT-32, la pestaña **PARCIALES · MT-32** edita el timbre completo: estructuras de los parciales, parciales encendidos y, por parcial, WG, pitch env, LFO, TVF y TVA.
   - **EDITAR ESTE TIMBRE** copia el timbre de la ROM para editarlo; **VOLVER A ROM** vuelve al timbre original.
   - Los motores DX7 (msfa / Dexed) y MT-32 (Munt) no se modifican: el editor solo cambia los datos de la voz, como un editor por sysex.
-- Los **patches D-50** se cargan en **LA · MT-32**: cada tono es un timbre MT-32 editable (Upper en la capa A, Lower en la B). Los parciales sintéticos son fieles; los PCM se tocan como parciales sintéticos porque la ROM de ondas del D-50 no está disponible.
-- **Sin ROMs del MT-32** los patches D-50 y los timbres se cargan, se editan y se guardan, pero no suenan: el editor y la biblioteca D-50 lo avisan.
+### D-50 (v48: motor D-50 por capa)
+
+- El cuarto motor se llama **D-50** (antes LA · MT-32). Toca los patches con un motor LA propio del D-50 (PicoFaceD5, GPL-3.0, en `third_party/picofaced5`). Es el **único** motor del D-50: reproduce los patches y permite crear los tuyos.
+- **Al elegir D-50** en una capa, la capa empieza con un patch **INIT** listo para sonar y editar, y la página **D-50 / PATCH** muestra los cartuchos. Ya no hay selector TIMBRES MT-32 / PATCHES D-50.
+- **Un patch de la lista se carga en la capa que estás editando** (las demás capas no cambian). Se toca completo: Upper y Lower, key mode (WHOLE, DUAL, SPLIT, SEPARATE…), split, chorus, EQ y reverb.
+- Los patches D-50 de la **LIBRERÍA** general siguen cargándose como sonido completo (reemplazan las cuatro capas).
+- **MT-32 (antiguo):** los patches guardados con un timbre MT-32 siguen sonando con Munt (sin cambios) y la página lo avisa; para usar el D-50, carga un patch de la lista o pulsa **INIT**. Los timbres MT-32 necesitan las ROMs del MT-32 (`MT32_CONTROL.ROM` + `MT32_PCM.ROM` en `roms/mt32`).
+- **Cartuchos:**
+  - cada carpeta con un banco `.syx` del D-50 es un cartucho y aparece con el nombre de la carpeta (por ejemplo **PN-D50-01**). Los `.Bnk` y `.mid` de la misma carpeta se ignoran;
+  - se leen de `roms/` del proyecto (también subcarpetas) y de `%LOCALAPPDATA%\Live Stage\roms\d50`. Si el mismo banco está dos veces, aparece una sola;
+  - **INSTALAR .SYX** instala uno o varios bancos como cartuchos de usuario;
+  - **INSTALAR CARPETA** instala de una vez una carpeta de cartuchos: cada `.syx` toma el nombre de la carpeta que lo contiene;
+  - un cartucho instalado no reemplaza a otro del mismo nombre. Los de usuario llevan ★ en la lista.
+- **Crear y guardar:**
+  - **INIT** carga un patch nuevo desde cero: WHOLE, dos parciales de sierra (S + S), filtro abierto, envolvente de órgano y un poco de reverb Small Hall;
+  - edítalo en **D-50 EDIT** (o cualquier patch cargado);
+  - **GUARDAR…** abre una fila con cartucho de usuario (o **NUEVO CARTUCHO…**), posición (11–88) y nombre (18 caracteres). El patch se escribe en `%LOCALAPPDATA%\Live Stage\roms\d50\<cartucho>\<cartucho>.syx`, un volcado SysEx del D-50 que otros editores y el propio D-50 pueden leer. Un cartucho nuevo empieza con 64 patches INIT;
+  - los cartuchos del proyecto (tus originales en `roms/`) nunca se modifican;
+  - el patch también se guarda dentro del preset del synth (**GUARDAR** de la barra) y de los Programs.
+- **D-50 EDIT** edita el patch: nombre, key mode, split, balance, volumen, reverb, salida, bender, shift / fine de Upper y Lower y portamento; por tono, estructura, P-ENV, LFO 1–3, EQ y chorus; por parcial, WG, TVF y TVA. Suena al instante.
+- **Interpretación (v47), como en el D-50:**
+  - el pitch bend usa el **rango del patch** (BENDER, 0–12 semitonos), no el del synth;
+  - el **aftertouch** llega a los parciales y a la afinación según el patch;
+  - el pedal respeta el **Hold Mode** del patch (U, L o U + L) en SPLIT y SEPARATE.
+- **Salida (v47):** el motor calcula a 32 kHz, como el D-50, y se convierte a la frecuencia de la tarjeta con un filtro sinc de 32 coeficientes: plano hasta ~12,5 kHz y sin imágenes audibles por encima de 16 kHz. Antes, el filtro perdía 3,6–4,4 dB a 12 kHz y apagaba los brillos.
+- **ROMs de ondas:** las parciales sintéticas suenan sin ROM. Las parciales **PCM** necesitan las ROM de ondas del D-50 (IC30 + IC29, o un volcado combinado) en `roms/d50` de la instalación o de los datos de usuario; se comprueban por CRC32 al arrancar. Sin ellas, las parciales PCM quedan mudas: la lista marca esos patches con **PCM · MUDO** y el editor lo avisa. El EPROM de programa (`D50-v1.06.bin`) no hace falta. El programa no incluye datos de Roland.
 
 ### Wavetables (Surge, Vital y .wt)
 
@@ -353,7 +415,7 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
 - **Pestañas inferiores:**
   - **OSC B·C** y **FILTRO 2·ENV** (o el editor DX7 / MT-32);
   - **LFO** y **MATRIZ** (modulación);
-    - Arrastra una fuente del riel **MOD** a un knob, o créala en la MATRIZ.
+    - Arrastra una fuente de la barra **MOD** (o una macro desde su asa **⠿** en GLOBAL) a un knob, o créala en la MATRIZ.
     - Las fuentes **globales** (rueda, bend, aftertouch, LFO A–D, RANDOM, macros) mueven el knob para toda la capa.
     - Las fuentes **POR VOZ** dan un valor distinto a cada nota: **VELOCITY**, **KEY**, **AMP ENV**, **FILTER ENV**, **VOICE LFO** (la LFO de la capa, que vuelve a empezar en cada nota) y **VOICE RAND** (un valor al azar por nota).
     - Llegan a cutoff, nivel, pan y pitch, y también a resonancia, FILT ENV, filtro 2, DRIVE, SHAPER, HPF, MORPH / POSICIÓN, PW, OSC2, los niveles de OSC A / B / C, RING, FM C→B, P1–P3 de OSC B y C, FINE y los tiempos de las dos envolventes. Por ejemplo: velocidad → ataque más lento en las notas suaves, o VOICE RAND → FINE para una afinación distinta en cada nota.
@@ -421,7 +483,7 @@ Los delays creados con versiones anteriores conservan su forma de calcular el ti
 
 ### Efectos del synth y del órgano: INSERTS y RACK
 
-Cada módulo (PIANO, SYNTH, ORGAN) tiene a la izquierda una **barra lateral** con cuatro botones: **EDITOR**, **KEYZONES**, **FX RACK** y **LIBRERÍA**. Abajo están el enlace a la vista general (**TODAS ↗** o **FX / MIX ↗**) y el medidor de salida del módulo.
+Cada módulo (PIANO, SYNTH, ORGAN) tiene **arriba una barra de secciones** con cuatro pestañas: **EDITOR**, **KEYZONES**, **FX RACK** y **LIBRERÍA** (la barra lateral izquierda es solo la de la aplicación: FX/MIX, ZONES, LIBRARY y SETUP). A la derecha de esa barra están el enlace a la vista general (**TODAS ↗** o **FX / MIX ↗**) y el medidor de salida del módulo.
 
 **LIBRERÍA** abre el buscador de sonidos del módulo dentro de la misma vista, sin ventana encima. Con **ESC** o **×** vuelves a la sección donde estabas (por ejemplo, FX RACK).
 
@@ -517,7 +579,7 @@ Detalles para tocar en directo:
 - Las notas que ya suenan terminan con el enrutado con el que empezaron: cambiar reglas nunca deja notas colgadas.
 - La misma tecla en dos teclados no se corta entre sí.
 - **PEDAL POR TECLADO** (activado por defecto): el sustain de cada teclado sostiene solo sus capas. Apágalo si quieres que un pedal sostenga todo.
-- El teclado en pantalla (KEYS) siempre toca todo.
+- El teclado en pantalla (TECLADO) siempre toca todo.
 - La rueda de modulación, el pitch bend y el aftertouch siguen siendo globales: afectan a todos los módulos.
 - Si una entrada no tiene ninguna regla, el panel avisa «Sin regla (no suenan)».
 
@@ -525,7 +587,7 @@ Detalles para tocar en directo:
 
 ## 11. Mapear controles MIDI y OSC
 
-1. Pulsa **MAP** en la cabecera: los controles mapeables se resaltan.
+1. Pulsa **MAP** en la barra de estado (abajo a la derecha): los controles mapeables se resaltan.
 2. Haz **clic derecho** sobre una perilla, botón o fader y pulsa **APRENDER**.
 3. Mueve el control de tu teclado o envía el mensaje OSC.
 
@@ -563,7 +625,7 @@ Algunos parámetros se pueden mapear también a pads o pedales: **PROGRAM 1–8*
 | Muestras de piano / instrumentos | `.npno`, `.nsmp`, `.nsmp3`, `.nsmp4`, `.ns2p`, `.ns3f`, `.nsp`, `.sf2`, `.sfz`, `.wav`. Se añaden en **LIBRARY → SAMPLE SOURCES** |
 | ROMs del Roland MT-32 | Copia tus volcados (p. ej. `MT32_CONTROL.ROM` y `MT32_PCM.ROM`) en `%LOCALAPPDATA%\Live Stage\roms\mt32` y reinicia |
 | Cartuchos DX7 (`.syx`) | BROWSER del synth → **FUENTES → DX7 · CARTUCHOS… → importar** |
-| Bancos de patches D-50 (sysex) | Cópialos en `%LOCALAPPDATA%\Live Stage\roms` (también valen subcarpetas) |
+| Cartuchos de patches D-50 (`.syx`) | SYNTH → capa D-50 → **D-50 / PATCH** → **INSTALAR .SYX** o **INSTALAR CARPETA** (cada carpeta = un cartucho), o copia las carpetas en `%LOCALAPPDATA%\Live Stage\roms\d50` |
 
 **SF2 y SFZ**
 - Los bancos SF2 con varios presets piden en el buscador cuál cargar (**ELEGIR PRESET…**).
@@ -571,7 +633,7 @@ Algunos parámetros se pueden mapear también a pads o pedales: **PROGRAM 1–8*
 - Los **SF2** se leen directamente del archivo, sin caché: cargan en milisegundos y no ocupan espacio extra en disco. Se admiten bancos de hasta 1 GB de audio.
 - Los **SFZ** usan WAV de 16 bits, 24 bits o float. Se cargan en paralelo y quedan en la caché PCM para la siguiente vez.
 
-Sin ROMs del MT-32, las capas LA · MT-32 y los patches D-50 no suenan (se pueden editar y guardar igualmente).
+Sin ROMs del MT-32, los timbres MT-32 no suenan (se pueden editar y guardar igualmente). Los patches D-50 no las necesitan.
 
 **Si mueves o renombras la carpeta de muestras** (o cambias de disco): **LIBRARY → SAMPLE SOURCES → Reubicar una carpeta movida o renombrada**.
 1. **Carpeta anterior:** la ruta donde estaban. Usa **EXPLORAR…** o, si ya no existe, escríbela.
@@ -596,6 +658,11 @@ Solo se borran archivos de caché de Live Stage. Los samples originales y cualqu
 En **SETTINGS → SISTEMA**, panel **SEGURIDAD EN DIRECTO**:
 - **Programs con muestras que faltan:** Live Stage avisa al arrancar, para que no lo descubras en el escenario.
 - **Recuperación tras un cierre inesperado:** si la app se cerró sin querer, al reabrirla ofrece recuperar el último estado. El autoguardado se hace cada 30 s.
+  - **RESTAURAR** recupera la edición. El archivo pasa a `session/recovery-archive/`, no se borra.
+  - **MÁS TARDE** (o cerrar el diálogo con × / Esc) no borra nada. El aviso **RECUPERAR** de la cabecera vuelve a abrirlo, y se ofrece en cada arranque hasta que decidas.
+  - **DESCARTAR…** pide confirmación y borra el autoguardado. Si no se puede borrar, lo dice y la recuperación sigue disponible.
+  - Si la app vuelve a cerrarse de forma inesperada con una recuperación pendiente, la anterior se guarda en `session/recovery-archive/`: nunca se sobrescribe.
+- **Teclado en pantalla:** cada dedo o puntero se sigue por separado. Al ocultar el teclado, cambiar de ventana o pasarla a segundo plano, sus notas se sueltan (sin PANIC ni afectar a otros teclados). Si se pierde la conexión al soltar una tecla, la nota se libera al reconectar.
 - **Dispositivo de audio caído:** si se detiene, el motor lo reabre solo (*watchdog*).
 - **RAM DE SAMPLES:** límite de memoria para muestras. Se liberan las que no se usan, nunca las de los 8 Programs ni las de las capas activas.
 - **AUDIO:** carga del DSP, XRUN y bloques lentos. **RESET XRUN** pone los contadores a cero.

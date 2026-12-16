@@ -57,6 +57,10 @@ std::string StageApp::handleRealtimeCommand(const std::string& text, const std::
         if (m.value("on", true)) engine.noteOn(key, std::clamp(m.value("vel", 100), 1, 127));
         else engine.noteOff(key);
         ok = true;
+    } else if (op == "panic") {
+        // v40: PANIC over the socket, outside every edit / load queue.
+        panic("ws");
+        ok = true;
     } else if (op == "resync") {
         hub->resync(client);
         ok = true;

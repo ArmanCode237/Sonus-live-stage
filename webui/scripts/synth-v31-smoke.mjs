@@ -82,8 +82,8 @@ try {
     await sleep(400);
     const r1 = (await state()).synthLayers[0].opRatio[1];
     check(r1 > r0, `OP 2 RATIO knob writes the engine (${r0} → ${r1})`);
-    await page.locator('.synth-deck__tabs .tabs__tab', { hasText: 'EXPRESIÓN' }).click();
-    const wheel = await page.locator('.synth-deck .segmented', { hasText: 'VIBRATO' }).first().textContent();
+    await page.locator('.srk-tabs .srk-tab', { hasText: 'EXPRESIÓN' }).click();
+    const wheel = await page.locator('#srk-page .segmented', { hasText: 'VIBRATO' }).first().textContent();
     check(wheel.includes('VIB+CUSTOM') && wheel.includes('OFF'), `mod-wheel modes use engine order (${wheel})`);
     await page.locator('.patch-bar .btn', { hasText: 'BROWSER' }).click();
     await page.waitForSelector('.sb .sb__row');

@@ -20,7 +20,7 @@
   --radius: 7px;
   /* v36: bundled typefaces (styles/fonts.css); the system fonts are only a fallback. */
   --font: 'Barlow Semi Condensed', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-text: 'Barlow', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-text: var(--font); /* v49: dos familias (Barlow Semi Condensed + JetBrains Mono) */
   --display: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --mono: var(--display);
   --ease: cubic-bezier(.2,.7,.2,1);

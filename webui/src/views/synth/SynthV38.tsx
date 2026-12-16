@@ -100,7 +100,7 @@ export function OscSlotsDeck({ L }: { L: string }) {
   );
 }
 
-function EnvEngine({ L, prefix, title }: { L: string; prefix: 'amp' | 'filt'; title: string }) {
+export function EnvEngine({ L, prefix, title }: { L: string; prefix: 'amp' | 'filt'; title: string }) {
   const digital = Math.round(useValue(`${L}${prefix}EnvMode`)) === 1;
   return (
     <fieldset className="group env-engine" data-stage={prefix === 'amp' ? 'amp' : 'filter'}><legend>{title}</legend>
@@ -116,12 +116,27 @@ function EnvEngine({ L, prefix, title }: { L: string; prefix: 'amp' | 'filt'; ti
   );
 }
 
+/** v44 SYNTH RACK: FILTRO 2 + WAVESHAPER (v45: the filter envelope is inside FILTRO 1, the amp one on AMP · EXPRESIÓN). */
+export function Filter2Deck({ L }: { L: string }) {
+  return <div className="deck-row filter-block"><Filter2AndShaper L={L} /></div>;
+}
+
 /** Deck: FILTRO 2 (type, routing, cutoff…), WAVESHAPER and the envelope engines. */
 export function FilterBlockDeck({ L }: { L: string }) {
+  return (
+    <div className="deck-row filter-block">
+      <Filter2AndShaper L={L} />
+      <EnvEngine L={L} prefix="amp" title="ENV AMP" />
+      <EnvEngine L={L} prefix="filt" title="ENV FILTRO" />
+    </div>
+  );
+}
+
+function Filter2AndShaper({ L }: { L: string }) {
   const on = useValue(`${L}filter2On`) >= .5;
   const shaper = Math.round(useValue(`${L}shaperType`));
   return (
-    <div className="deck-row filter-block">
+    <>
       <fieldset className={`group filter2${on ? '' : ' is-off'}`} data-stage="filter"><legend>FILTRO 2</legend>
         <Row wrap>
           <ParamToggle id={`${L}filter2On`} label="ON" small />
@@ -138,8 +153,6 @@ export function FilterBlockDeck({ L }: { L: string }) {
         <ParamSelect id={`${L}shaperType`} label="TIPO" options={SYNTH_SHAPERS} />
         <div className="knobs"><ParamKnob id={`${L}shaperDrive`} label="DRIVE" size="sm" /></div>
       </fieldset>
-      <EnvEngine L={L} prefix="amp" title="ENV AMP" />
-      <EnvEngine L={L} prefix="filt" title="ENV FILTRO" />
-    </div>
+    </>
   );
 }

@@ -1,0 +1,20 @@
+/* v36 typefaces, bundled with the app (no system or network dependency; SIL OFL 1.1,
+   licences in assets/fonts). Every view reads them through the tokens in theme.css:
+     --font       Barlow Semi Condensed  interface: labels, buttons, tabs (uppercase, narrow knobs)
+     --font-text  Barlow                 sentences: hints, dialogs, text fields
+     --display    JetBrains Mono         values, LCDs and readouts (tabular figures, slashed zero) */
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-display: swap; font-weight: 400; src: url('../assets/fonts/barlow-semi-condensed-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-display: swap; font-weight: 500; src: url('../assets/fonts/barlow-semi-condensed-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-display: swap; font-weight: 600; src: url('../assets/fonts/barlow-semi-condensed-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-display: swap; font-weight: 700; src: url('../assets/fonts/barlow-semi-condensed-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-display: swap; font-weight: 800 900; src: url('../assets/fonts/barlow-semi-condensed-latin-800-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-display: swap; font-weight: 400; src: url('../assets/fonts/barlow-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-display: swap; font-weight: 500; src: url('../assets/fonts/barlow-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-display: swap; font-weight: 600; src: url('../assets/fonts/barlow-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-display: swap; font-weight: 700; src: url('../assets/fonts/barlow-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-display: swap; font-weight: 800 900; src: url('../assets/fonts/barlow-latin-800-normal.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-display: swap; font-weight: 100 800; src: url('../assets/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations'), url('../assets/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); }
+
+html, body { font-family: var(--font); }
+/* Sentences read better in the regular width. */
+.hint, .modal__body p, .about__desc, .input, textarea, .toast { font-family: var(--font-text); }

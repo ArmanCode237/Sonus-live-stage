@@ -2,7 +2,7 @@
 // error reporting; views never call fetch() directly.
 import type {
   ControlState, EngineParams, EngineState, FactoryMeta, HardwareStatus, Json, LearnState, MappingState, LibraryItem, NamedPreset,
-  PianoLayerSource, ProgramSlot, SampleLibraryStatus, CacheUsage, SoundSummary, WavetableInfo, WavetablePreview, WavetablePreviewQuery, Dx7Bank, Mt32Status, D50Bank } from './types';
+  PianoLayerSource, ProgramSlot, SampleLibraryStatus, CacheUsage, SoundSummary, WavetableInfo, WavetablePreview, WavetablePreviewQuery, Dx7Bank, Mt32Status, D50Bank, D50Status } from './types';
 import type { StudioRack } from '../data/studio';
 
 export class ApiError extends Error {
@@ -82,9 +82,10 @@ export const api = {
   state: () => get<EngineState>('/api/state', 4000),
   setParam: (id: string, value: number) => post<{ ok: boolean; params?: EngineParams }>('/api/param', { id, value }),
   // v32.4 live safety
-  panic: () => post<{ ok: boolean }>('/api/panic', {}),
+  /** v40: short timeout — PANIC must never hang behind a slow request. */
+  panic: () => post<{ ok: boolean; request?: number }>('/api/panic', {}, 2500),
   resetAudioCounters: () => post<{ ok: boolean }>('/api/audio/counters/reset', {}),
-  sessionRestore: () => post<WithParams>('/api/session/restore', {}),
+  sessionRestore: () => post<WithParams & { warning?: string }>('/api/session/restore', {}),
   sessionDiscard: () => post<{ ok: boolean }>('/api/session/discard', {}),
   system: () => get<SystemSettings>('/api/system'),
   midiRouting: () => get<MidiRouting>('/api/midi/routing'),
@@ -172,8 +173,22 @@ export const api = {
   synthModSet: (connections: unknown[]) => post<{ ok: boolean }>('/api/synth/mod', { connections }),
   synthLayerApply: (layer: number, config: unknown | null, init = false) => post<{ ok: boolean }>('/api/synth/layer', { layer, config, init }),
   synthInit: () => post<{ ok: boolean }>('/api/synth/init', {}),
-  d50Banks: () => get<{ ok: boolean; banks: D50Bank[] }>('/api/synth/d50/banks'),
-  d50Load: (bank: string, patch: number) => post<{ ok: boolean; name: string; mode: string }>('/api/synth/d50/load', { bank, patch }),
+  d50Banks: () => get<{ ok: boolean; banks: D50Bank[]; pcmLoaded?: boolean; pcmMessage?: string; userFolder?: string }>('/api/synth/d50/banks'),
+  /** v47: one D-50 engine: the patch always plays natively (PicoFaceD5) on layer A. */
+  /** v48: with a layer, only that layer gets the patch; without, the whole synth (layer A). */
+  d50Load: (bank: string, patch: number, layer?: number) =>
+    post<{ ok: boolean; name: string; mode: string; native?: boolean; pcmLoaded?: boolean }>('/api/synth/d50/load', { bank, patch, ...(layer === undefined ? {} : { layer }) }),
+  /** v47: INIT patch (new D-50 sound from scratch); v48: into `layer` when given. */
+  d50Init: (layer?: number) => post<{ ok: boolean; name: string }>('/api/synth/d50/init', layer === undefined ? {} : { layer }),
+  /** v47: the layer's D-50 patch into slot 1-64 of a user cartridge (created if new). */
+  d50Save: (layer: number, cartridge: string, slot: number, name: string) =>
+    post<{ ok: boolean; bank: string; slot: number; name: string }>('/api/synth/d50/save', { layer, cartridge, slot, name }),
+  /** v47: a D-50 bank dump (.syx, hex bytes) as a new user cartridge. */
+  d50Install: (name: string, hex: string) => post<{ ok: boolean; name: string; patches: number }>('/api/synth/d50/install', { name, hex }),
+  d50Status: () => get<D50Status>('/api/synth/d50/status'),
+  /** v45: live edit of a layer's native D-50 patch (byte offsets 0-447). */
+  d50Edit: (layer: number, body: { set?: Record<number, number>; hex?: string }) =>
+    post<{ ok: boolean; hex: string; name: string }>('/api/synth/d50/edit', { layer, ...body }),
   mt32Load: (layer: number, program: number) => post<{ ok: boolean; name: string; romsLoaded: boolean }>('/api/synth/mt32/load', { layer, program }),
   /** v38 MT-32 timbre editor: set timbre bytes, start from the ROM / INIT SAW, or revert to the ROM timbre. */
   mt32Edit: (layer: number, body: { set?: Record<number, number>; hex?: string; init?: 'rom' | 'saw'; revert?: boolean }) =>

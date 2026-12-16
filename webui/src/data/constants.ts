@@ -69,9 +69,10 @@ export const SYNTH_OSC2_WAVES: readonly string[] = ['SAW', 'PULSE', 'TRI'];
 export const SYNTH_LFO_WAVES: readonly string[] = ['SINE', 'TRI', 'SAW', 'SQUARE', 'S&H', 'RANDOM', 'RAMP ↓', 'ENV'];
 /** Engine names by id. v38 keeps four engines (ids 0, 2, 5, 6); 1, 3, 4 and 7 were removed
  *  and old patches migrate to them on load. */
-export const SYNTH_SYNTHESIS_TYPES: readonly string[] = ['SUBTRACTIVE', 'FM 2-OP', 'WAVETABLE', 'FM4', 'LA HYBRID', 'DX7', 'MT-32', 'LA32'];
+export const SYNTH_SYNTHESIS_TYPES: readonly string[] = ['SUBTRACTIVE', 'FM 2-OP', 'WAVETABLE', 'FM4', 'LA HYBRID', 'DX7', 'D-50', 'LA32'];
 export const SYNTH_ENGINE_IDS: readonly number[] = [0, 2, 5, 6];
-export const SYNTH_ENGINE_LABELS: readonly string[] = ['SUSTRACTIVA', 'WAVETABLE', 'FM · DX7', 'LA · MT-32'];
+/** v48: engine 6 is the D-50 (LA synthesis, PicoFaceD5); MT-32 timbres only survive in old patches. */
+export const SYNTH_ENGINE_LABELS: readonly string[] = ['SUSTRACTIVA', 'WAVETABLE', 'FM · DX7', 'D-50'];
 
 export const SYNTH_TRANSIENTS: readonly string[] = ['BREATH', 'MALLET', 'PLUCK', 'CHIFF', 'CLICK', 'GLASS', 'BOW', 'SPIT FM'];
 export const SYNTH_VOICE_MODES: readonly string[] = ['POLY', 'MONO', 'LEGATO'];

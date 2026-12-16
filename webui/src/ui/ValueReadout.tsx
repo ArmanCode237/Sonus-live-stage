@@ -3,13 +3,34 @@
 //   "-3", "250 ms", "1.5 s", "2k", "440 Hz", "L30", "C", "ON".
 // A bare number uses the unit the readout shows. Enter or leaving the field applies,
 // Esc cancels. An unreadable entry is marked and the field stays open.
-import { memo, useEffect, useRef, useState } from 'react';
-import { parseEntry, type ParamSpec } from '../params/spec';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { formatValue, fromNorm, parseEntry, type ParamSpec } from '../params/spec';
 
 /** "+12.5 dB" → ["+12.5", "dB"]; "L30" → ["L30", ""]; texts without a number stay whole. */
 export function splitReadout(text: string): [string, string] {
   const m = /^([+\-−±×]?\s?\d[\d.,]*|[LR]\d+)\s*(.*)$/.exec(text.trim());
   return m ? [m[1], m[2]] : [text, ''];
+}
+
+/** v42 fixed readout width: the widest text this parameter can show (sampled over its range,
+ *  linear and along the knob curve), so the box never grows or shrinks while turning.
+ *  Digits are tabular (1ch each); unit letters (drawn at .8em) are wider than a digit, so they
+ *  count as 1ch. Capped at 11 characters
+ *  (long names are cut with an ellipsis instead of widening the control). */
+export function readoutWidth(spec: ParamSpec, format?: (value: number) => string): string {
+  let num = 1, unit = 0;
+  const measure = (v: number) => {
+    const [n, u] = splitReadout(format ? format(v) : formatValue(spec, v));
+    num = Math.max(num, n.length); unit = Math.max(unit, u.length);
+  };
+  const steps = 96;
+  for (let i = 0; i <= steps; i++) {
+    measure(fromNorm(spec, i / steps));
+    measure(spec.min + (spec.max - spec.min) * (i / steps));
+  }
+  num = Math.min(num, 11); unit = Math.min(unit, 4);
+  const chars = num + unit;
+  return unit ? `calc(${chars}ch + .32em + 16px)` : `calc(${chars}ch + 16px)`;
 }
 
 export interface ValueReadoutProps {
@@ -35,6 +56,7 @@ export const ValueReadout = memo(function ValueReadout({ className, label, text,
   const done = useRef(false);
   // Only readouts that show a number (or ON / OFF) can be typed into; names (NEGRA, DUAL…) cannot.
   const editable = spec !== undefined && value !== undefined && !disabled && /\d|^(ON|OFF|C)$/.test(text.trim());
+  const width = useMemo(() => (spec ? readoutWidth(spec, format) : undefined), [spec, format]);
 
   useEffect(() => { if (editing) { opened.current = text; done.current = false; setBad(false); } }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -70,7 +92,7 @@ export const ValueReadout = memo(function ValueReadout({ className, label, text,
   }
   const [num, unit] = splitReadout(text);
   return (
-    <output className={`${className}${editable ? ' is-editable' : ''}`}
+    <output className={`${className}${editable ? ' is-editable' : ''}`} style={width ? { width } : undefined}
       title={editable ? `${label}: clic para escribir un valor exacto` : undefined}
       onClick={editable ? () => setEditing(true) : undefined}>
       <span className="value__num">{num}</span>{unit && <span className="value__unit">{unit}</span>}

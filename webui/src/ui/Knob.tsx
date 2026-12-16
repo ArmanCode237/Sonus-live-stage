@@ -38,6 +38,16 @@ export function KnobDefs() {
           <stop offset="0" stopColor="#5a656b" /><stop offset=".16" stopColor="#2a3238" />
           <stop offset=".55" stopColor="#12171a" /><stop offset=".9" stopColor="#07090a" /><stop offset="1" stopColor="#1b232a" />
         </linearGradient>
+        {/* v49 machined finish: body (skirt), face (cap) and a top-lit bevel on the body edge. */}
+        <linearGradient id="knob-body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3a4550" /><stop offset=".5" stopColor="#1c232a" /><stop offset="1" stopColor="#0c1014" />
+        </linearGradient>
+        <linearGradient id="knob-edge" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8c9aa6" /><stop offset=".45" stopColor="#2a333b" /><stop offset="1" stopColor="#05070a" />
+        </linearGradient>
+        <radialGradient id="knob-face" cx=".5" cy=".32" r=".75">
+          <stop offset="0" stopColor="#3b4651" /><stop offset=".6" stopColor="#222a32" /><stop offset="1" stopColor="#151b21" />
+        </radialGradient>
         <radialGradient id="knob-sheen" cx=".36" cy=".26" r=".55">
           <stop offset="0" stopColor="#ffffff" stopOpacity=".34" /><stop offset=".45" stopColor="#ffffff" stopOpacity=".07" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
@@ -53,10 +63,18 @@ const DOTS = Array.from({ length: 15 }, (_, i) => {
   const rad = ((-135 + t * 270) * Math.PI) / 180;
   return { t, x: 40 + Math.sin(rad) * 35, y: 40 - Math.cos(rad) * 35 };
 });
-// Knurled skirt: 24 short grip lines.
-const GRIP = Array.from({ length: 24 }, (_, i) => {
-  const rad = (i / 24) * Math.PI * 2;
-  return `M${(40 + Math.sin(rad) * 23.5).toFixed(2)} ${(40 - Math.cos(rad) * 23.5).toFixed(2)}L${(40 + Math.sin(rad) * 27).toFixed(2)} ${(40 - Math.cos(rad) * 27).toFixed(2)}`;
+// Knurled skirt: 32 short grip lines between the face (r 21) and the body edge (r 26.5).
+const GRIP = Array.from({ length: 32 }, (_, i) => {
+  const rad = (i / 32) * Math.PI * 2;
+  return `M${(40 + Math.sin(rad) * 22.6).toFixed(2)} ${(40 - Math.cos(rad) * 22.6).toFixed(2)}L${(40 + Math.sin(rad) * 25.8).toFixed(2)} ${(40 - Math.cos(rad) * 25.8).toFixed(2)}`;
+}).join('');
+// v49 printed scale: 11 ticks from -135° to +135° between the body and the value arc;
+// the two ends and the centre are longer (instrument panel legend).
+const SCALE = Array.from({ length: 11 }, (_, i) => {
+  const rad = ((-135 + (i / 10) * 270) * Math.PI) / 180;
+  const major = i === 0 || i === 5 || i === 10;
+  const r0 = major ? 27.6 : 28.4, r1 = 30.4;
+  return `M${(40 + Math.sin(rad) * r0).toFixed(2)} ${(40 - Math.cos(rad) * r0).toFixed(2)}L${(40 + Math.sin(rad) * r1).toFixed(2)} ${(40 - Math.cos(rad) * r1).toFixed(2)}`;
 }).join('');
 
 export interface KnobViewProps {
@@ -141,6 +159,12 @@ export const KnobView = memo(function KnobView({ label, value, spec, onChange, s
         onPointerCancel={endDrag} onLostPointerCapture={endDrag}
         onWheel={onWheel} onKeyDown={onKeyDown} onDoubleClick={reset}
       >
+        {/* v41 continuous arc (track + value from its origin). Hidden by default; the SYNTH page
+            shows it instead of the LED dots (styles/synth-workspace.css). Purely visual. */}
+        <path className="knob__track" d={arcPath(0, 1, 34)} />
+        {ready && <path className="knob__halo" d={arcPath(a, b, 34)} />}
+        {ready && <path className="knob__arc" d={arcPath(a, b, 34)} />}
+        <path className="knob__scale" d={SCALE} />
         <g className="knob__ring">
           {DOTS.map(d => {
             const lit = ready && d.t >= a - 0.035 && d.t <= b + 0.035 && (b - a > 0.001 || Math.abs(d.t - origin) < 0.035);
@@ -152,11 +176,13 @@ export const KnobView = memo(function KnobView({ label, value, spec, onChange, s
           return d ? <path key={i} className="knob__mod" d={d} style={{ stroke: m.color }} /> : null;
         })}
         <circle className="knob__rim" cx="40" cy="40" r="29.4" />
-        <circle className="knob__skirt" cx="40" cy="40" r="27.5" />
+        <circle className="knob__skirt" cx="40" cy="40" r="26.5" />
         <path className="knob__grip" d={GRIP} />
         <circle className="knob__cap" cx="40" cy="40" r="21" />
         <circle className="knob__sheen" cx="40" cy="40" r="20.4" />
-        <line className="knob__pointer" x1="40" y1="38" x2="40" y2="19" transform={`rotate(${-135 + norm * 270} 40 40)`} />
+        <g transform={`rotate(${-135 + norm * 270} 40 40)`}>
+          <line className="knob__pointer" x1="40" y1="31" x2="40" y2="20.5" />
+        </g>
       </svg>
       <span className="knob__label" id={labelId}>{label}</span>
       <ValueReadout className="knob__value" label={label} text={text} spec={spec} value={value} format={format}

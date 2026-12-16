@@ -102,6 +102,10 @@ private:
     std::string handleRealtimeCommand(const std::string& text, const std::shared_ptr<StateHub::Client>& client);
     /** Live engine state (without params) for /api/state and /ws. Caller holds dataMutex. */
     json liveStateJson();
+    /** v40 PANIC, one implementation for every origin (UI over HTTP or WebSocket, MIDI / OSC
+     *  mapping, plug-in): sustain released, bend and mod wheel centred, every voice faded out
+     *  through the engine's MIDI queue (or its emergency flag when the queue is full). */
+    void panic(const char* origin);
     void installHttpGuard();
     static bool isAppPage(const std::string& path);
     static bool serveAppIndex(httplib::Response& res);
@@ -201,6 +205,7 @@ private:
     std::string currentProgramName = "Program 1";
     bool initializedEditBuffer = false;
     std::atomic<uint64_t> paramRevCounter{1};
+    std::atomic<uint64_t> panicRequests{0};   // v40: accepted PANIC commands (telemetry)
 
     // v28.2: a Sound is an editable DSP snapshot referencing sample assets.
     const fs::path soundsFilePath = stageUserDataDir()/"sounds_v2.json";
@@ -243,6 +248,11 @@ private:
     uint64_t autosaveRev = 0, autosaveEpoch = 0;
     std::chrono::steady_clock::time_point lastAutosave{};
     std::filesystem::path sessionDir;
+    // v40 session recovery policy: a pending recovery.json is offered on every start until it is
+    // restored or discarded; it is never overwritten (an older one goes to recovery-archive/).
+    bool autosaveBlocked = false;              // the crashed autosave could not be set aside
+    bool archiveSessionFile(const std::filesystem::path& file, std::string& error);
+    json readRecoveryInfo();
     json sessionRecovery = nullptr;            // {savedAt, programName} when restorable
     json missingSamples = json::array();       // [{slot, name, file}]
     std::atomic<uint64_t> sampleMemoryBudgetMB{4096};   // A5: unused instruments above this are released

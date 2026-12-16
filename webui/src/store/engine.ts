@@ -73,8 +73,8 @@ class EngineStore {
     this.started = true;
     void this.loadCatalog();
     this.link = new RealtimeLink({
-      onOpen: () => { this.transport = 'ws'; this.stopPolling(); this.emit(); },
-      onClose: () => { this.transport = 'http'; this.patchSeq = -1; this.refresh(); },
+      onOpen: () => { this.transport = 'ws'; this.stopPolling(); this.emit(); this.flushVirtualNoteOffs(); },
+      onClose: () => { this.transport = 'http'; this.patchSeq = -1; this.markRecentOffsForRetry(); this.refresh(); },
       onFrame: frame => this.onFrame(frame),
     });
     this.link.connect();
@@ -144,6 +144,7 @@ class EngineStore {
         this.pruneOverrides();
       }
       if (this.connection !== 'online') { this.connection = 'online'; this.error = ''; }
+      if (this.virtualRetryOffs.size) this.flushVirtualNoteOffs();   // REST is back: lost releases
       delay = document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS;
     } catch (e) {
       this.connection = 'offline';
@@ -233,10 +234,59 @@ class EngineStore {
     return () => { ++this.stateEpoch; this.writesSuspended = false; };
   }
 
-  /** Virtual keyboard note: over the socket when available, else REST. */
+  /** v40 PANIC over the socket (acknowledged). False when the socket is down or the engine
+   *  does not answer: the caller then falls back to REST. Bypasses every write queue. */
+  panicOverSocket(): Promise<boolean> {
+    return this.link?.isOpen ? this.link.request({ op: 'panic' }) : Promise.resolve(false);
+  }
+
+  // ---------------------------------------------------------------- v40 virtual keyboard notes
+  // The on-screen keyboard's own notes (source 0) are tracked so a release is never lost:
+  //   · REST fallback: one request at a time, in order (a note-off can't overtake its note-on);
+  //   · a note-off that failed, or went out on a socket that closed right after, is re-sent
+  //     when the link comes back — unless that key is held again by then.
+  // Only these keys are re-sent: notes from external controllers are never touched.
+  private virtualHeld = new Set<number>();
+  private virtualRetryOffs = new Set<number>();
+  private recentSocketOffs = new Map<number, number>();
+  private restNotes: Promise<unknown> = Promise.resolve();
+
+  /** Virtual keyboard note: over the socket when available, else REST (in order). */
   note(key: number, on: boolean, vel = 100): void {
-    if (this.link?.isOpen) this.link.send({ op: 'note', key, on, vel });
-    else void api.note(key, on, vel).catch(() => {});
+    if (on) { this.virtualHeld.add(key); this.virtualRetryOffs.delete(key); }
+    else this.virtualHeld.delete(key);
+    this.sendNote(key, on, vel);
+  }
+
+  /** Keys the on-screen keyboard is holding (tests / diagnostics). */
+  virtualNotesHeld(): number[] { return [...this.virtualHeld]; }
+
+  private sendNote(key: number, on: boolean, vel = 100): void {
+    if (this.link?.isOpen) {
+      this.link.send({ op: 'note', key, on, vel });
+      if (!on) {
+        const now = Date.now();
+        for (const [k, t] of this.recentSocketOffs) if (now - t > 1500) this.recentSocketOffs.delete(k);
+        this.recentSocketOffs.set(key, now);
+      }
+      return;
+    }
+    this.restNotes = this.restNotes.then(() => api.note(key, on, vel)).then(() => undefined, () => {
+      if (!on && !this.virtualHeld.has(key)) this.virtualRetryOffs.add(key);
+    });
+  }
+
+  /** The socket closed: note-offs sent just before may not have arrived. */
+  private markRecentOffsForRetry(): void {
+    const now = Date.now();
+    for (const [k, t] of this.recentSocketOffs) if (now - t <= 1500 && !this.virtualHeld.has(k)) this.virtualRetryOffs.add(k);
+    this.recentSocketOffs.clear();
+  }
+
+  private flushVirtualNoteOffs(): void {
+    const keys = [...this.virtualRetryOffs].filter(k => !this.virtualHeld.has(k));
+    this.virtualRetryOffs.clear();
+    for (const k of keys) this.sendNote(k, false);
   }
 
   /** Set a parameter: optimistic locally, coalesced towards the engine. */

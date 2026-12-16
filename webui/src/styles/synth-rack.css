@@ -1,0 +1,533 @@
+/* v44 · SYNTH RACK — estructura de la vista SYNTH (solo esta vista).
+   Una pantalla por página, sin scroll de página:
+     [ barra de patch ......................................................... ]
+     [ CAPAS A–D      ] [ pestañas (v47): FUENTE · FILTROS · AMP | EXPRESIÓN · MOD · SEQ | INSERTS / EQ ]
+     [ GLOBAL A–D     ] [ página (rejilla que reparte el alto disponible)        ]
+     [ fuentes de MOD ]
+   El aspecto de knobs, botones, faders y campos sigue siendo el de controls.css:
+   aquí solo se redefine la escala (tokens --knob-*, --ctl-h) y la geometría.
+   Todas las reglas van bajo .console .view--synth-rack. */
+
+.console .view--synth-rack {
+  --syn-bg: var(--studio-deep); --syn-card: var(--studio-panel); --syn-card-2: var(--studio-raised);
+  --syn-well: #0d141b; --syn-edge: var(--studio-line); --syn-edge-hi: #637586;
+  --syn-text: var(--studio-ink); --syn-muted: var(--studio-muted); --syn-accent: var(--studio-accent);
+  --syn-track: #435363;
+  /* escala compacta (solo SYNTH) */
+  --knob-sm: 30px; --knob-md: 36px; --knob-lg: 44px; --ctl-h: 24px;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px; min-width: 0; min-height: 0; padding: 6px; overflow: hidden;
+  color: var(--syn-text); background: var(--syn-bg); border: 1px solid var(--syn-edge); border-radius: 8px;
+}
+
+/* ───────── escala de controles dentro del SYNTH ───────── */
+.console .view--synth-rack .knobs { flex-wrap: wrap; justify-content: flex-start; gap: 4px 6px; }
+.console .view--synth-rack .knob { gap: 2px; min-width: calc(var(--knob-sm) + 12px); }
+.console .view--synth-rack .knob__label { max-width: none; font-size: 9px; letter-spacing: .04em; white-space: nowrap; color: var(--syn-text); }
+.console .view--synth-rack .knob__value { font-size: 9.5px; line-height: 1.35; padding: 1px 5px; }   /* v46: the digits do not touch the box */
+.console .view--synth-rack .knobs__sep { display: none; }
+.console .view--synth-rack .segmented { gap: 2px; padding: 0; flex-wrap: wrap; overflow: visible; }
+.console .view--synth-rack .segmented__item { min-height: 22px; padding: 2px 7px; font-size: 9.5px; }
+.console .view--synth-rack :is(.select, .input) { min-height: 24px; height: 24px; padding-block: 0; font-size: 11px; }
+.console .view--synth-rack .field { gap: 2px; min-width: 0; }
+.console .view--synth-rack .field__label { font-size: 9px; }
+.console .view--synth-rack .btn.hwbtn { min-height: 24px; padding: 2px 8px; gap: 5px; }
+.console .view--synth-rack .btn.hwbtn .hwbtn__label { font-size: 10px; }
+.console .view--synth-rack .btn.hwbtn .hwbtn__cap,
+.console .view--synth-rack .btn.hwbtn .hwbtn__led { width: 7px; height: 7px; }
+.console .view--synth-rack .led-switch { width: 26px; height: 18px; }
+.console .view--synth-rack .hint { margin: 0; font-size: 9.5px; line-height: 1.3; color: var(--syn-muted); }
+.console .view--synth-rack .row { gap: 6px; }
+.console .view--synth-rack :is(button, select, input):focus-visible { outline: 2px solid var(--syn-accent); outline-offset: 1px; }
+.console .view--synth-rack .init-btn {
+  min-height: 20px; padding: 2px 5px; font: 750 9px/1 var(--font); letter-spacing: .04em; cursor: pointer;
+  color: var(--syn-text); background: var(--syn-well); border: 1px solid var(--syn-edge); border-radius: 3px;
+}
+.console .view--synth-rack .init-btn:hover { border-color: var(--syn-edge-hi); }
+.console .view--synth-rack .init-btn.is-armed { background: var(--amber); color: #111; border-color: var(--amber); }
+
+/* Tarjetas (fieldset.group) y color por etapa de la señal. */
+.console .view--synth-rack .group {
+  position: relative; min-width: 0; min-inline-size: 0; margin: 0; padding: 21px 8px 7px; gap: 5px;
+  background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px; box-shadow: none;
+}
+/* v47: the title sits inside its box, as a header line (on the border the top line crossed it). */
+.console .view--synth-rack .group > legend {
+  position: absolute; top: 5px; left: 8px; right: 8px; display: flex; align-items: center; gap: 5px; margin: 0; padding: 0;
+  font: 800 9.5px/1.25 var(--font); letter-spacing: .09em; color: var(--syn-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.console .view--synth-rack .group[data-stage] { border-top: 2px solid var(--stage); }
+.console .view--synth-rack .group[data-stage] > legend { color: var(--stage); }
+.console .view--synth-rack [data-stage="source"] { --stage: var(--studio-osc); }
+.console .view--synth-rack [data-stage="filter"] { --stage: var(--studio-filter); }
+.console .view--synth-rack [data-stage="amp"] { --stage: var(--studio-env); }
+.console .view--synth-rack [data-stage="out"] { --stage: var(--studio-accent); }
+.console .view--synth-rack .stage-badge { border-radius: 3px; background: color-mix(in srgb, var(--stage) 20%, var(--syn-well)); color: var(--stage); }
+.console .view--synth-rack .group.is-off > :not(legend) { opacity: .5; }
+
+/* Pantallas: llenan la celda en la que están. */
+.console .view--synth-rack .synth-screen {
+  display: flex; flex-direction: column; min-height: 0; height: 100%;
+  border: 1px solid var(--syn-edge); border-radius: 4px; background: #0e1922; box-shadow: none;
+  --oled-text: var(--stage, var(--syn-accent));
+}
+.console .view--synth-rack .synth-screen .synth-screen__svg { flex: 1 1 auto; height: auto; min-height: 48px; }
+.console .view--synth-rack .synth-screen__bar { padding: 4px 7px; font-size: 9.5px; letter-spacing: .06em; color: #bed3e2; }
+.console .view--synth-rack .synth-screen__line { stroke-width: 1.8; filter: none; }
+.console .view--synth-rack .synth-screen__views button { min-height: 20px; padding-inline: 6px; font-size: 9px; }
+
+/* ───────── barra de patch (una fila) ───────── */
+.console .view--synth-rack .srk-patch {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px;
+  background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px;
+}
+.console .view--synth-rack .srk-patch__id { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; }
+.console .view--synth-rack .srk-patch__actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.console .view--synth-rack .srk-patch__out { flex: none; padding-left: 8px; border-left: 1px solid var(--syn-edge); }
+.console .view--synth-rack .patch-bar__lcd { flex: 0 1 460px; min-width: 0; padding: 3px 8px; background: #0e171e; border: 1px solid #455563; color: #b4f3e7; }
+.console .view--synth-rack .patch-bar__lcd .patch-lcd__top { font-size: 9px; }
+.console .view--synth-rack .patch-bar__lcd .patch-lcd__name { font-size: 15px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ───────── cuerpo: columna lateral + editor ───────── */
+.console .view--synth-rack .srk-body {
+  display: grid; grid-template-columns: 212px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: none; gap: 6px; min-height: 0; min-width: 0;
+}
+
+/* Columna lateral: capas A–D, COPY / PASTE y fuentes de modulación arrastrables. */
+.console .view--synth-rack .srk-side {
+  display: flex; flex-direction: column; gap: 5px; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; padding: 6px;
+  background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px;
+}
+.console .view--synth-rack .srk-side > * { flex: none; }
+.console .view--synth-rack .srk-side__title { padding: 2px 2px 0; font: 800 9px/1 var(--font); letter-spacing: .14em; color: var(--syn-muted); }
+.console .view--synth-rack .srk-layers { display: flex; flex-direction: column; gap: 4px; grid-area: auto; min-width: 0; }
+.console .view--synth-rack .srk-layers .layer-tab {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; align-items: center; gap: 3px 6px;
+  flex: none; min-width: 0; padding: 4px; background: var(--syn-well); border: 1px solid var(--syn-edge); border-radius: 4px; box-shadow: none;
+}
+.console .view--synth-rack .srk-layers .layer-tab.is-active {
+  background: color-mix(in srgb, var(--syn-accent) 11%, var(--syn-well)); border-color: var(--syn-accent); box-shadow: inset 3px 0 0 var(--syn-accent);
+}
+.console .view--synth-rack .srk-layers .layer-tab > .led-switch { grid-column: 1; grid-row: 1; }
+.console .view--synth-rack .srk-layers .layer-tab > .init-btn { grid-column: 1; grid-row: 2; width: 26px; padding-inline: 0; }
+.console .view--synth-rack .layer-tab__main {
+  grid-column: 2; grid-row: 1 / span 2;
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 5px; row-gap: 3px; align-self: stretch; align-content: center;
+  min-width: 0; padding: 0; background: none; border: 0; color: inherit; text-align: left; cursor: pointer;
+}
+.console .view--synth-rack .layer-tab__letter { grid-row: 1 / span 2; align-self: center; font: 800 17px/1 var(--display); }
+.console .view--synth-rack .layer-tab.is-active .layer-tab__letter { color: var(--syn-accent); }
+.console .view--synth-rack .layer-tab__info { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 4px; min-width: 0; align-items: baseline; }
+.console .view--synth-rack .layer-tab__engine { grid-column: 1 / -1; font: 800 9.5px/1.15 var(--font); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console .view--synth-rack .layer-tab__range, .console .view--synth-rack .layer-tab__vol { font: 600 9px/1 var(--mono); color: var(--syn-muted); white-space: nowrap; }
+.console .view--synth-rack .layer-tab__gain { grid-column: 1 / -1; margin: 0; font-size: 8.5px; justify-self: start; }
+.console .view--synth-rack .layer-tab__level { grid-column: 2; height: 4px; }
+.console .view--synth-rack .srk-side .layer-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0; }
+.console .view--synth-rack .srk-side .layer-tools .btn.hwbtn { width: 100%; }
+.console .view--synth-rack .srk-side .mod-bar {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; flex: none; min-height: 0; overflow: visible;
+  padding: 0; border: 0; background: none;
+}
+.console .view--synth-rack .srk-side .mod-bar__title { display: none; }
+.console .view--synth-rack .srk-side .mod-bar__group { display: contents; }
+.console .view--synth-rack .srk-side .mod-rail__chip {
+  justify-content: flex-start; margin: 0; min-width: 0; min-height: 17px; padding: 1px 3px; gap: 3px; border-radius: 3px; font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--syn-text);
+  border: 1px solid color-mix(in srgb, var(--chip) 55%, var(--syn-edge)); background: color-mix(in srgb, var(--chip) 12%, var(--syn-well));
+}
+.console .view--synth-rack .srk-side .mod-chip__dot { display: inline-block; }
+/* v47 GLOBAL (A–D) under the layers */
+.console .view--synth-rack .srk-global { display: flex; flex-direction: column; gap: 4px; padding-top: 5px; border-top: 1px solid var(--syn-edge); }
+.console .view--synth-rack .srk-global__knobs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 1px; align-items: start; }
+.console .view--synth-rack .srk-global__knobs .knob { --knob-sm: 24px; min-width: 0; gap: 1px; }
+.console .view--synth-rack .srk-global__knobs .knob__label { font-size: 7.5px; letter-spacing: 0; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: clip; }
+.console .view--synth-rack .srk-global__knobs .knob__value { font-size: 8px; padding: 0 1px; max-width: 100%; min-width: 0; overflow: hidden; }
+.console .view--synth-rack .srk-global__live { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 2px; }
+.console .view--synth-rack .srk-global__live .mod-rail__meter { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 4px; font: 700 8.5px/1 var(--font); color: var(--syn-muted); }
+
+/* Editor: pestañas + página. */
+.console .view--synth-rack .srk-main {
+  display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); grid-area: auto;
+  gap: 0; min-height: 0; min-width: 0; padding: 0; overflow: hidden;
+  background: var(--syn-bg); border: 1px solid var(--syn-edge); border-radius: 5px;
+}
+.console .view--synth-rack .srk-nav { display: flex; align-items: stretch; gap: 6px; min-width: 0; padding: 4px; background: var(--syn-card); border-bottom: 1px solid var(--syn-edge); }
+.console .view--synth-rack .srk-tabs { flex: 1 1 auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.console .view--synth-rack .srk-tab {
+  display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 28px; padding: 3px 4px;
+  overflow: hidden; white-space: nowrap; cursor: pointer;
+  font: 750 10px/1.1 var(--font); letter-spacing: .04em; color: var(--syn-muted);
+  background: transparent; border: 1px solid transparent; border-radius: 4px;
+}
+.console .view--synth-rack .srk-tab > span { overflow: hidden; text-overflow: ellipsis; }
+.console .view--synth-rack .srk-tab .studio-tab__icon { width: 14px; height: 14px; flex: none; }
+.console .view--synth-rack .srk-tab:hover { background: var(--syn-card-2); color: var(--syn-text); }
+.console .view--synth-rack .srk-tab.is-active { background: var(--syn-well); border-color: var(--syn-accent); color: var(--syn-accent); box-shadow: inset 0 -2px 0 var(--syn-accent); }
+.console .view--synth-rack .srk-context { flex: none; align-self: center; padding: 0 6px; white-space: nowrap; font: 700 9.5px/1 var(--font); letter-spacing: .06em; color: var(--syn-muted); }
+.console .view--synth-rack .srk-context b { color: var(--syn-accent); }
+
+/* Página: columna que reparte el alto; el scroll solo queda como red de seguridad. */
+.console .view--synth-rack .srk-page { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; padding: 8px; overflow: auto; scrollbar-width: thin; }
+.console .view--synth-rack .srk-page > * { min-height: 0; }
+.console .view--synth-rack .deck-note { padding: 10px; }
+
+/* ───────── v47 FUENTE · FILTROS · AMP: tres columnas en el orden de la señal ───────── */
+.console .view--synth-rack .srk-sound {
+  flex: 1 1 0; display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr) minmax(0, .82fr); gap: 8px; min-height: 0;
+}
+.console .view--synth-rack .srk-col {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 6px 8px 8px;
+  background: var(--syn-card); border: 1px solid var(--syn-edge); border-top: 2px solid var(--stage); border-radius: 5px;
+}
+.console .view--synth-rack .srk-col__head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.console .view--synth-rack .srk-col__title { display: flex; align-items: center; gap: 5px; font: 800 10.5px/1.25 var(--font); letter-spacing: .1em; color: var(--stage); white-space: nowrap; }
+.console .view--synth-rack .srk-col__tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; min-width: 0; }
+.console .view--synth-rack .srk-col__tab {
+  display: flex; align-items: center; gap: 4px; min-height: 20px; padding: 2px 7px; cursor: pointer; white-space: nowrap;
+  font: 750 9px/1.1 var(--font); letter-spacing: .05em; color: var(--syn-muted);
+  background: var(--syn-well); border: 1px solid var(--syn-edge); border-radius: 3px;
+}
+.console .view--synth-rack .srk-col__tab:hover { color: var(--syn-text); border-color: var(--syn-edge-hi); }
+.console .view--synth-rack .srk-col__tab.is-active { color: var(--stage); border-color: var(--stage); background: color-mix(in srgb, var(--stage) 14%, var(--syn-well)); }
+.console .view--synth-rack .srk-col__led { width: 6px; height: 6px; border-radius: 50%; background: var(--syn-edge-hi); opacity: .6; }
+.console .view--synth-rack .srk-col__led.is-on { background: var(--stage); opacity: 1; box-shadow: 0 0 5px var(--stage); }
+.console .view--synth-rack .srk-col__body { flex: 1 1 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.console .view--synth-rack .srk-col__body > * { flex: none; min-width: 0; }
+
+/* 1 · FUENTE: motor y onda arriba; OSC A = pantalla + grupos; OSC B · C; UNISON */
+.console .view--synth-rack .synth-osc__head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.console .view--synth-rack .synth-osc__head > .segmented { flex: none; flex-wrap: nowrap; }
+.console .view--synth-rack .synth-osc__pickers { display: flex; gap: 6px; flex: 1 1 160px; min-width: 0; }
+.console .view--synth-rack .synth-osc__pickers > * { flex: 1 1 0; min-width: 0; }
+.console .view--synth-rack .synth-osc__head > .synth-card__hint { display: none; }
+.console .view--synth-rack .srk-col__body > .synth-osc__body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.console .view--synth-rack .synth-osc__body > .synth-screen { flex: 1 1 0; min-height: 70px; }
+.console .view--synth-rack .osc-clusters {
+  flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-content: start; align-items: start; gap: 6px;
+}
+.console .view--synth-rack .osc-cluster { min-width: 0; padding: 4px 6px 6px; background: var(--syn-well); border: 1px solid var(--syn-edge); border-radius: 4px; }
+.console .view--synth-rack .osc-cluster__title { display: block; margin-bottom: 3px; font: 800 9px/1.25 var(--font); letter-spacing: .08em; color: var(--stage); }
+.console .view--synth-rack .osc-cluster .segmented { margin-bottom: 4px; }
+.console .view--synth-rack .osc-cluster--unison { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px 8px 8px; }
+.console .view--synth-rack .osc-cluster--unison > .knobs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.console .view--synth-rack .osc-cluster--unison > .field { max-width: 220px; }
+.console .view--synth-rack .wt-fx { grid-column: 1 / -1; }
+.console .view--synth-rack .wt-fx__body { display: flex; align-items: flex-end; gap: 6px; }
+.console .view--synth-rack .wt-fx__body > .field { flex: 1 1 0; }
+.console .view--synth-rack .wt-fx__hint { margin: 3px 0 0; font-size: 9px; line-height: 1.25; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.console .view--synth-rack .srk-col__body > .osc-slots { display: flex; flex-direction: column; gap: 6px; }
+.console .view--synth-rack .osc-slot .row { flex-wrap: nowrap; align-items: flex-end; }
+.console .view--synth-rack .osc-slot .row > .field { flex: 1 1 0; min-width: 0; }
+.console .view--synth-rack .osc-slot__hint { margin-top: 2px; font-size: 9px; line-height: 1.25; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+
+/* DX7 / MT-32 / D-50: FUENTE = motor + afinación · voz · salida en tres columnas. */
+.console .view--synth-rack .synth-source--own {
+  display: grid; grid-template-columns: minmax(220px, .8fr) minmax(0, 1.5fr) minmax(0, .9fr); align-items: start; gap: 8px;
+}
+.console .view--synth-rack .synth-source__col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* D-50: la lista de patches se desplaza dentro de su tarjeta; la página no. */
+.console .view--synth-rack .synth-source--own { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.console .view--synth-rack .synth-source--own > .synth-card--out { align-self: start; }
+/* v45: LA · MT-32 source switch (MT-32 timbres / D-50 patches); the card below takes the rest of the height */
+.console .view--synth-rack .la-src { align-self: stretch; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.console .view--synth-rack .la-src > .segmented { align-self: flex-start; }
+.console .view--synth-rack .la-src > fieldset { flex: 1 1 0; min-height: 0; }
+.console .view--synth-rack .d50-src { align-self: stretch; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.console .view--synth-rack .d50-src > .browser { flex: 1 1 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.console .view--synth-rack .d50-src .browser__bar { flex-wrap: wrap; gap: 6px; }
+.console .view--synth-rack .d50-src .browser__bar > .browser__search { flex: 1 1 140px; min-width: 0; }
+.console .view--synth-rack .d50-src > .browser > .hint { margin: 0; font-size: 9.5px; }
+.console .view--synth-rack .d50-src .browser__list { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
+/* v47 D-50: INIT · GUARDAR · INSTALAR and the inline save form (cartridge, slot, name). */
+.console .view--synth-rack .d50-lib__tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.console .view--synth-rack .d50-lib__save {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 5px; margin: 0; padding: 5px 6px;
+  background: var(--syn-well); border: 1px solid var(--stage); border-radius: 4px;
+}
+.console .view--synth-rack .d50-lib__save > .field { flex: 1 1 120px; min-width: 0; }
+.console .view--synth-rack .d50-lib__save > .input { flex: 1 1 110px; min-width: 0; }
+.console .view--synth-rack .d50-src .browser__item.is-current { border-color: var(--stage); color: var(--stage); }
+.console .view--synth-rack .synth-card--source > .synth-card__hint { font-size: 9.5px; color: var(--syn-muted); }
+.console .view--synth-rack .voice-card__hint { font-size: 9.5px; }
+
+/* 2 · FILTROS: FILTRO 1 (tipo, pantalla, knobs y su envolvente) | FILTRO 2 · WAVESHAPER */
+.console .view--synth-rack .srk-col__body > .filter-card { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.console .view--synth-rack .filter-card > .synth-screen { order: 1; flex: 1 1 0; min-height: 56px; }
+.console .view--synth-rack .filter-card > .filter-picker { order: 0; }
+.console .view--synth-rack .filter-card > .knobs { order: 2; justify-content: space-between; }
+.console .view--synth-rack .filter-card > .filter-env { order: 3; }
+.console .view--synth-rack .filter-env {
+  display: grid; grid-template-rows: auto 46px auto auto; gap: 5px; min-height: 0; min-width: 0;
+  padding: 4px 6px 6px; background: var(--syn-well); border: 1px solid var(--syn-edge); border-radius: 4px;
+}
+.console .view--synth-rack .filter-env > .env-graph { width: 100%; height: 100%; min-height: 40px; contain: none; border-radius: 3px; }
+.console .view--synth-rack .filter-env .env-faders .fader__body { height: 50px; min-height: 50px; }
+.console .view--synth-rack .filter-env > .env-engine { margin: 0; padding: 4px 0 0; border: 0; border-top: 1px solid var(--syn-edge); border-radius: 0; background: none; }
+.console .view--synth-rack .filter-env > .env-engine > legend { display: none; }
+.console .view--synth-rack .env-engine .hint { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: 1 1 120px; min-width: 0; font-size: 9px; line-height: 1.25; }
+.console .view--synth-rack .srk-col__body > .filter-block { display: flex; flex-direction: column; gap: 6px; }
+.console .view--synth-rack .filter-block .row { align-items: flex-end; }
+.console .view--synth-rack .filter-block .hint { white-space: normal; }
+
+/* 3 · AMPLIFICADOR: gráfica, A D S R + nivel / pan / gain y su motor */
+.console .view--synth-rack .srk-col__body > .amp-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.console .view--synth-rack .amp-body > .env-graph {
+  flex: 1 1 0; width: 100%; min-height: 60px; contain: none; background: var(--syn-well); border: 1px solid var(--syn-edge); border-radius: 4px;
+}
+.console .view--synth-rack .amp-body .srk-env__ctl { flex-wrap: wrap; }
+.console .view--synth-rack .amp-body .env-card__extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; flex: 1 1 90px; }
+.console .view--synth-rack .amp-body > .env-engine { margin: 0; }
+
+/* ───────── ENVOLVENTES (piezas comunes) ───────── */
+.console .view--synth-rack .srk-env__ctl { display: flex; align-items: stretch; gap: 10px; min-width: 0; }
+.console .view--synth-rack .srk-env__ctl .env-faders { display: flex; gap: 4px; flex: none; padding: 0; border: 0; }
+.console .view--synth-rack .srk-env__ctl .env-card__extra {
+  flex: 1 1 auto; align-content: center; justify-content: flex-start; margin: 0; padding: 0 0 0 8px; border: 0; border-left: 1px solid var(--syn-edge);
+}
+.console .view--synth-rack .env-faders .fader { width: auto; min-width: 0; height: auto; gap: 3px; align-items: center; }
+.console .view--synth-rack .env-faders .fader__body { height: 64px; min-height: 64px; padding: 4px 8px; }
+.console .view--synth-rack .env-faders .fader__track { min-height: 0; }
+.console .view--synth-rack .env-faders .fader__value { font-size: 9.5px; }
+.console .view--synth-rack .env-engine { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 10px; }
+.console .view--synth-rack .env-engine > .segmented { margin: 0; flex: none; }
+.console .view--synth-rack .env-engine .row { flex-wrap: wrap; }
+
+/* ───────── v47 EXPRESIÓN · MOD · SEQ ───────── */
+.console .view--synth-rack .srk-motion {
+  flex: 1 1 0; display: grid; min-height: 0;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, .9fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "lfo lfo matrix" "expr expr voice" "seq seq seq"; gap: 8px;
+}
+.console .view--synth-rack .srk-motion > * { min-width: 0; min-height: 0; }
+.console .view--synth-rack .srk-motion__lfo { grid-area: lfo; display: flex; }
+.console .view--synth-rack .srk-motion__matrix { grid-area: matrix; display: flex; }
+.console .view--synth-rack .srk-motion__matrix .mod-matrix { flex: 1 1 auto; width: 100%; min-height: 0; margin: 0; overflow: auto; scrollbar-width: thin; }
+.console .view--synth-rack .srk-motion__expr { grid-area: expr; display: flex; }
+.console .view--synth-rack .srk-motion__voice { grid-area: voice; display: flex; }
+.console .view--synth-rack .srk-motion__voice > .group { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: flex-end; align-content: flex-start; gap: 5px 8px; }
+.console .view--synth-rack .srk-motion__voice > .group > .knobs { flex-wrap: nowrap; }
+.console .view--synth-rack .srk-motion__seq { grid-area: seq; }
+.console .view--synth-rack .srk-expr {
+  flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, .62fr); align-items: stretch; gap: 8px; min-height: 0; min-width: 0;
+}
+.console .view--synth-rack .srk-expr > .group {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; align-content: flex-start; justify-content: flex-start; gap: 5px 8px; height: auto; margin: 0;
+}
+.console .view--synth-rack .srk-expr > .group > .segmented { flex-basis: 100%; justify-content: flex-start; }
+.console .view--synth-rack .srk-expr > .group > .field { flex: 1 1 100%; }
+.console .view--synth-rack .srk-expr > .group > .knobs { flex-wrap: nowrap; }
+
+/* LFO: pestañas A–D, pantalla | controles */
+.console .view--synth-rack .lfo-deck {
+  flex: 1 1 0; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.5fr); grid-template-rows: auto minmax(0, 1fr); gap: 6px 8px; min-height: 0;
+}
+.console .view--synth-rack .lfo-deck__tabs { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.console .view--synth-rack .lfo-deck__tab { min-height: 24px; font-size: 10px; }
+.console .view--synth-rack .lfo-deck > .synth-screen { grid-column: 1; grid-row: 2; --stage: #b6a1ff; }
+.console .view--synth-rack .lfo-deck__controls {
+  grid-column: 2; grid-row: 2; display: flex; flex-direction: column; gap: 5px; min-height: 0; padding: 5px 8px;
+  background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px; overflow: hidden;
+}
+.console .view--synth-rack .lfo-deck__controls > .hint { margin: 0; font-size: 9px; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.console .view--synth-rack .lfo-deck__controls .knobs { gap: 3px 4px; }
+.console .view--synth-rack .lfo-deck__sep { flex-basis: 100%; height: 0; border: 0; margin: 0; }
+.console .view--synth-rack .mod-row { padding-block: 4px; }
+.console .view--synth-rack .mod-row__amount input[type="range"] { min-width: 55px; }
+
+/* SEQ compacto: ▲ valor ▼ en una fila, ACC / SLD en otra */
+.console .view--synth-rack .seq { display: grid; grid-template-rows: auto auto auto; gap: 5px; min-height: 0; }
+.console .view--synth-rack .seq__transport {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 8px;
+  background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px;
+}
+.console .view--synth-rack .seq__transport .knob { flex-direction: row; gap: 4px; }
+.console .view--synth-rack .seq > .hint { margin: 0; font-size: 9px; white-space: normal; }
+.console .view--synth-rack .seq__global { display: flex; gap: 6px; margin-left: auto; }
+.console .view--synth-rack .seq__steps { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; align-content: start; }
+.console .view--synth-rack .seq-step { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; min-width: 0; padding: 3px 2px; border-radius: 4px; }
+.console .view--synth-rack .seq-step > :nth-child(1) { grid-column: 1 / -1; justify-content: center; font-size: 9px; }
+.console .view--synth-rack .seq-step > :nth-child(2),
+.console .view--synth-rack .seq-step > :nth-child(3),
+.console .view--synth-rack .seq-step > :nth-child(4) { grid-column: span 2; }
+.console .view--synth-rack .seq-step > :nth-child(5),
+.console .view--synth-rack .seq-step > :nth-child(6) { grid-column: span 3; }
+.console .view--synth-rack .seq-step > :nth-child(7) { grid-column: 1 / -1; }
+.console .view--synth-rack .seq-step :is(.icon-btn, .seq-step__flag, .seq-step__rest) { min-width: 0; width: auto; min-height: 18px; height: 18px; padding: 0; font-size: 8px; }
+.console .view--synth-rack .seq-step__value { display: grid; place-items: center; min-width: 0; text-align: center; font-size: 10.5px; line-height: 18px; }
+
+/* ───────── INSERTS / EQ ───────── */
+.console .view--synth-rack .synth-inserts { flex: 1 1 auto; display: grid; grid-template-rows: auto auto; align-content: start; gap: 8px; min-height: 0; }
+.console .view--synth-rack .synth-eq {
+  display: grid; grid-template-columns: minmax(200px, 1fr) repeat(3, auto); grid-template-rows: auto auto; gap: 6px 14px; align-items: start;
+}
+.console .view--synth-rack .synth-eq__screen { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; max-width: none; height: auto; }
+.console .view--synth-rack .synth-eq__screen .eq-screen__canvas { height: 128px; min-height: 0; }
+.console .view--synth-rack .synth-eq__cut, .console .view--synth-rack .synth-eq__band {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 0; padding: 0; border: 0;
+}
+.console .view--synth-rack .synth-eq__cut:first-of-type { justify-content: center; align-self: center; }
+.console .view--synth-rack .synth-eq__title { font: 800 9px/1.2 var(--font); letter-spacing: .08em; color: var(--syn-muted); }
+.console .view--synth-rack .srk-page--fx .inserts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+.console .view--synth-rack .srk-page--fx .inserts > .group { display: flex; flex-wrap: wrap; align-items: flex-end; align-content: flex-start; gap: 4px 10px; }
+.console .view--synth-rack .srk-page--fx .inserts .knobs { flex-wrap: nowrap; }
+.console .view--synth-rack .srk-page--fx .inserts > .group > legend { display: flex; align-items: center; gap: 5px; }
+
+/* ───────── OPERADORES (DX7) y PARCIALES (MT-32): todo el editor a la vista ───────── */
+.console .view--synth-rack .srk-page--edit .dx7e {
+  flex: 1 1 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, .9fr); grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "global peg lfo" "ops ops ops" "hint hint hint"; gap: 6px 8px; min-height: 0;
+}
+.console .view--synth-rack .dx7e__global { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 10px; }
+.console .view--synth-rack .dx7e__bottom { display: contents; }
+.console .view--synth-rack .dx7e__bottom > .group:nth-of-type(1) { grid-area: peg; }
+.console .view--synth-rack .dx7e__bottom > .group:nth-of-type(2) { grid-area: lfo; }
+.console .view--synth-rack .dx7e__bottom > .group .knobs { flex-wrap: nowrap; }
+.console .view--synth-rack .dx7e__bottom > .hint { grid-area: hint; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console .view--synth-rack .dx7e__global { padding: 4px 8px; background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px; align-content: center; }
+.console .view--synth-rack .dx7e > .dx7e__global { grid-area: global; }
+.console .view--synth-rack .dx7e > .dx7e__ops { grid-area: ops; }
+.console .view--synth-rack .dx7e__ops { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-content: start; min-height: 0; }
+.console .view--synth-rack .dx7e__op { display: flex; flex-direction: column; gap: 4px; padding: 3px 5px 6px; }
+.console .view--synth-rack .dx7e__op .knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.console .view--synth-rack .dx7e__op .knob { min-width: 0; }
+.console .view--synth-rack .dx7e__op .knob__label { font-size: 8px; letter-spacing: 0; }
+.console .view--synth-rack .dx7e__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 3px 4px; }
+.console .view--synth-rack .dx7e__eg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 4px; }
+.console .view--synth-rack .dx7e-field { display: grid; grid-template-rows: auto auto; gap: 1px; min-width: 0; }
+.console .view--synth-rack .dx7e-field__label { font-size: 8px; letter-spacing: .04em; color: var(--syn-muted); }
+.console .view--synth-rack .dx7e-field__input { width: 100%; min-width: 0; min-height: 18px; height: 18px; padding: 0 3px; font-size: 10.5px; appearance: textfield; -moz-appearance: textfield; }
+.console .view--synth-rack .dx7e-field__input::-webkit-inner-spin-button,
+.console .view--synth-rack .dx7e-field__input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.console .view--synth-rack .dx7e-field__text { font-size: 8px; line-height: 1.1; color: var(--syn-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console .view--synth-rack .dx7e-field--name .dx7e-field__input { width: 110px; }
+.console .view--synth-rack .dx7e__op-toggle { min-height: 20px; padding: 0 5px; font-size: 9px; }
+.console .view--synth-rack .mt32e { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 0; }
+.console .view--synth-rack .mt32e:has(.mt32e__partial) { flex: 1 1 0; align-items: stretch; gap: 6px; }
+.console .view--synth-rack .mt32e > .mt32e__partial { flex: 1 1 0; min-height: 0; }
+.console .view--synth-rack .mt32e__warn { margin: 0; padding: 4px 8px; }
+.console .view--synth-rack .mt32e__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.console .view--synth-rack .dx7e__op .knob__value { max-width: 100%; }
+.console .view--synth-rack .mt32e__partial { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.console .view--synth-rack .mt32e__partial > .group { display: flex; flex-direction: column; gap: 4px; }
+.console .view--synth-rack .mt32e__parts { padding-bottom: 0; }
+
+/* ───────── v45 D-50 (patch nativo en LA · MT-32) ───────── */
+.console .view--synth-rack .d50e { flex: 1 1 0; min-height: 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 5px; }
+.console .view--synth-rack .d50e__warn { margin: 0; padding: 3px 8px; }
+.console .view--synth-rack .d50e__patch {
+  display: grid; grid-template-columns: minmax(110px, 1.5fr) repeat(auto-fill, minmax(54px, 1fr)); gap: 3px 5px; align-items: end;
+  padding: 4px 8px; background: var(--syn-card); border: 1px solid var(--syn-edge); border-radius: 5px;
+}
+.console .view--synth-rack .d50e__patch .d50e-enum:nth-child(6) { grid-column: span 2; }   /* REVERB: nombres largos */
+.console .view--synth-rack .d50e__name .dx7e-field__input { width: 100%; }
+.console .view--synth-rack .d50e__sel { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.console .view--synth-rack .d50e__sel .tabs { padding-bottom: 0; flex: 0 1 auto; min-width: 0; }
+.console .view--synth-rack .d50e__sel .tabs__tab { white-space: nowrap; }
+.console .view--synth-rack .d50e__note { margin: 0; font-size: 9px; }
+.console .view--synth-rack .d50e__body {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.05fr) minmax(0, .9fr) minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 6px; min-height: 0; align-items: stretch;
+}
+.console .view--synth-rack .d50e__block { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; padding: 3px 6px 6px; }
+.console .view--synth-rack .d50e__block .dx7e__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.console .view--synth-rack .d50e__block--fx .dx7e__grid:last-child { grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); }
+.console .view--synth-rack .d50e__block--fx .dx7e__grid:nth-last-child(2) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.console .view--synth-rack .d50e__eg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.console .view--synth-rack .d50e__block--tone .d50e__eg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.console .view--synth-rack .d50e__block--tone .d50e__eg > :nth-child(4) { grid-column: span 2; }
+.console .view--synth-rack .d50e__sub { font-size: 8px; letter-spacing: .08em; color: var(--syn-muted); border-top: 1px solid var(--syn-edge); padding-top: 3px; }
+.console .view--synth-rack .d50e__lfos { display: grid; gap: 3px; }
+.console .view--synth-rack .d50e__lfo { display: grid; grid-template-columns: 30px repeat(4, minmax(0, 1fr)); gap: 3px 4px; align-items: end; }
+.console .view--synth-rack .d50e__lfo-name { font-size: 8px; font-weight: 700; color: var(--syn-muted); padding-bottom: 4px; }
+.console .view--synth-rack .d50e .d50e-enum .dx7e-field__input { width: 100%; max-width: none; min-width: 0; padding: 0 1px; font-size: 10px; }
+.console .view--synth-rack .d50e__block.is-off .dx7e__grid,
+.console .view--synth-rack .d50e__block.is-off .d50e__eg { opacity: .45; }
+.d50-pcm-tag {
+  flex: none; padding: 1px 5px; border-radius: 3px; font: 700 9px/1.3 var(--display, inherit); letter-spacing: .04em;
+  color: var(--warn, #d9a441); border: 1px solid currentColor; opacity: .85;
+}
+.d50-pcm-tag.is-mute { color: var(--danger, #e0605a); }
+
+/* ───────── lienzos estrechos ───────── */
+@container console (max-width: 1400px) {
+  .console .view--synth-rack .srk-tab .studio-tab__icon { display: none; }
+}
+@container console (max-width: 1300px) {
+  .console .view--synth-rack .srk-context { display: none; }
+  .console .view--synth-rack .srk-tab { font-size: 9.5px; letter-spacing: .02em; padding-inline: 2px; }
+  .console .view--synth-rack .synth-osc__head > .synth-card__hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .console .view--synth-rack * { transition-duration: 0s; } }
+
+/* v47 MOD page fit: LFO knobs flow in one run, compact 2-row seq steps, matrix rows wrap in the narrow column */
+.console .view--synth-rack .srk-motion .lfo-deck__sep { display: none; }
+.console .view--synth-rack .srk-motion .lfo-deck__controls > .row { flex-wrap: wrap; gap: 3px; }
+.console .view--synth-rack .srk-motion .seq > .hint { display: none; }
+.console .view--synth-rack .srk-motion .seq-step > :nth-child(5),
+.console .view--synth-rack .srk-motion .seq-step > :nth-child(6),
+.console .view--synth-rack .srk-motion .seq-step > :nth-child(7) { grid-column: span 2; }
+.console .view--synth-rack .srk-motion__matrix .mod-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.console .view--synth-rack .srk-motion__matrix .mod-row__amount { flex: 1 1 110px; min-width: 0; }
+.console .view--synth-rack .srk-motion__matrix .mod-row .field { flex: 1 1 90px; min-width: 0; }
+.console .view--synth-rack .srk-motion__matrix .mod-row .field select { min-width: 0; width: 100%; }
+.console .view--synth-rack .srk-motion__matrix .mod-row--add .hint { flex: 1 1 100%; margin: 0; font-size: 9px; line-height: 1.25; white-space: normal; }
+.console .view--synth-rack .srk-motion .lfo-deck__controls > .hint { display: none; }
+.console .view--synth-rack .srk-motion .lfo-deck__controls { overflow-y: auto; scrollbar-width: thin; }
+.console .view--synth-rack .srk-motion .srk-expr > .group > .knobs { flex-wrap: wrap; }
+@media (max-width: 1100px) {
+  .console .view--synth-rack .srk-motion { gap: 6px; }
+  .console .view--synth-rack .srk-motion .lfo-deck { grid-template-columns: minmax(0, .6fr) minmax(0, 1.6fr); }
+  .console .view--synth-rack .srk-motion .seq__transport { flex-wrap: nowrap; gap: 4px 6px; padding: 3px 6px; overflow: hidden; }
+  .console .view--synth-rack .srk-motion .seq__transport :is(.btn, button) { padding-inline: 5px; }
+  .console .view--synth-rack .srk-motion .seq__global { gap: 3px; padding: 0; border: 0; }
+}
+/* v47: titles sit inside the box (see .group > legend): the editor blocks keep room for them. */
+.console .view--synth-rack :is(.dx7e__op, .d50e__block).group { padding-top: 19px; }
+.console .view--synth-rack :is(.dx7e__op, .d50e__block).group > legend { top: 4px; }
+
+/* v48 FM · DX7: one page on a 24-column grid (the voice row and the editor are "display: contents",
+   so their cards sit straight in it). Row 1 motor 6 · voz 8 · afinación 6 · salida 4; row 2
+   algoritmo 11 · pitch EG 6 · LFO 7; row 3 the six operators. No help lines: they are in titles. */
+.console .view--synth-rack .dx7-page {
+  flex: 1 1 0; display: grid; min-height: 0; gap: 6px;
+  grid-template-columns: repeat(24, minmax(0, 1fr)); grid-template-rows: auto auto minmax(0, 1fr);
+}
+.console .view--synth-rack .dx7-page > .dx7-page__voice,
+.console .view--synth-rack .dx7-page > .dx7e,
+.console .view--synth-rack .dx7-page .dx7e__bottom { display: contents; }
+.console .view--synth-rack .dx7-page .group { margin: 0; min-width: 0; }
+.console .view--synth-rack .dx7-page :is(.synth-card__hint, .voice-card__hint, .dx7e__bottom > .hint) { display: none; }
+.console .view--synth-rack .dx7-page .synth-card--source { grid-row: 1; grid-column: 1 / span 6; }
+.console .view--synth-rack .dx7-page .synth-card--source .segmented { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.console .view--synth-rack .dx7-page .voice-card { grid-row: 1; grid-column: 7 / span 8; display: flex; flex-direction: column; gap: 5px; }
+.console .view--synth-rack .dx7-page .voice-card .row { flex-wrap: nowrap; gap: 4px; }
+.console .view--synth-rack .dx7-page .voice-card .row > * { min-width: 0; }
+.console .view--synth-rack .dx7-page .voice-card .row > .field { flex: 1 1 90px; }
+.console .view--synth-rack .dx7-page .voice-card .row > input { flex: 1 1 50px; width: auto; }
+.console .view--synth-rack .dx7-page .voice-card .row > .btn { flex: none; padding-inline: 6px; }
+.console .view--synth-rack .dx7-page .synth-card--pitch { grid-row: 1; grid-column: 15 / span 6; }
+.console .view--synth-rack .dx7-page .synth-card--out { grid-row: 1; grid-column: 21 / span 4; }
+.console .view--synth-rack .dx7-page :is(.synth-card--pitch, .synth-card--out) .knobs { display: flex; flex-wrap: nowrap; justify-content: space-around; gap: 2px; }
+.console .view--synth-rack .dx7-page .dx7e__global { grid-row: 2; grid-column: 1 / span 10; }
+.console .view--synth-rack .dx7-page .dx7e__bottom > .group:nth-of-type(1) { grid-row: 2; grid-column: 11 / span 5; }
+.console .view--synth-rack .dx7-page .dx7e__bottom > .group:nth-of-type(2) { grid-row: 2; grid-column: 16 / span 9; display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-end; align-content: flex-start; gap: 4px 8px; }
+.console .view--synth-rack .dx7-page .dx7e__bottom > .group:nth-of-type(2) > .dx7e__grid { flex: 1 1 110px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.console .view--synth-rack .dx7-page .dx7e__bottom > .group:nth-of-type(2) > .knobs { flex: none; }
+.console .view--synth-rack .dx7-page .dx7e__ops { grid-row: 3; grid-column: 1 / -1; min-height: 0; }
+.console .view--synth-rack .dx7-page .dx7e__op .dx7e__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .console .view--synth-rack .dx7-page .dx7e__op .dx7e-field__text { display: none; }
+  .console .view--synth-rack .dx7-page .dx7e__global .dx7e-field__text { display: none; }
+}
+
+/* v48 D-50 layer source: note for an old MT-32 layer */
+.console .view--synth-rack .la-src__legacy { margin: 0; padding: 4px 8px; font-size: 9.5px; border: 1px solid var(--syn-edge); border-radius: 4px; background: var(--syn-well); }
+
+/* v48 side column: GLOBAL and MODULACIÓN share the free height (no more crowding at the top) */
+.console .view--synth-rack .srk-side .srk-global { flex: 1 1 auto; justify-content: space-evenly; }
+.console .view--synth-rack .srk-global__knobs { gap: 6px 2px; align-content: space-evenly; flex: 1 1 auto; }
+.console .view--synth-rack .srk-global__knobs .knob { --knob-sm: 26px; gap: 2px; }
+.console .view--synth-rack .srk-global__knobs .knob__label { font-size: 8px; }
+.console .view--synth-rack .srk-global__knobs .knob__value { font-size: 8.5px; padding: 1px 2px; }
+.console .view--synth-rack .srk-side .mod-bar { flex: 1 1 auto; gap: 4px; align-content: space-evenly; }
+.console .view--synth-rack .srk-side .mod-rail__chip { min-height: 19px; padding: 1px 5px; font-size: 9px; gap: 4px; }

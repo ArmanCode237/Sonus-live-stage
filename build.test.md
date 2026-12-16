@@ -4,6 +4,8 @@ cmake --build build
 
 .\build\SonusLiveStage.exe .\samples
 
+.\build\SonusLiveStage.exe
+
 
 
 

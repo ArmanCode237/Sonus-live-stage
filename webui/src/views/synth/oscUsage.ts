@@ -18,7 +18,7 @@ export const SYNTH_ENGINE_HINTS: readonly string[] = [
   '',
   '',
   'Voz DX7 completa (motor msfa): 6 operadores, editable',
-  'Emulación MT-32 (Munt): timbres LA de la ROM del usuario, editables',
+  'Roland D-50 (síntesis LA, PicoFaceD5): sus cartuchos y patches propios, Upper + Lower con chorus, EQ y reverb',
   '',
 ];
 

@@ -49,6 +49,8 @@ json StageApp::liveStateJson() {
             // v32.4 live safety telemetry
             {"dspLoad", engine.getDspLoad()}, {"dspPeak", engine.getDspPeak()},
             {"maxRenderMicros", engine.getMaxAudioRenderMicros()}, {"midiDropped", engine.getMidiDroppedEvents()},
+            // v40 PANIC: accepted commands vs all-notes-off passes the audio thread has run.
+            {"panic", {{"requested", panicRequests.load()}, {"processed", engine.getAllNotesOffProcessed()}}},
             {"midiClockSync", engine.midiClockSync()}, {"midiClockActive", engine.midiClockActive()}, {"midiClockBpm", engine.midiClockBpm()},
             {"audioRecovering", hw ? hw->audioRecovering() : false}, {"audioRecoveries", hw ? hw->audioRecoveries() : 0},
             {"sessionRecovery", sessionRecovery}, {"missingSamples", missingSamples},
@@ -105,15 +107,23 @@ void StageApp::applyProgramJson(const json& prog) {
     paramRevCounter.fetch_add(1);
 }
 
+void StageApp::panic(const char* origin) {
+    // Never takes dataMutex: a load or save in progress must not delay it. Everything below
+    // is lock-free (atomics + the engine's multi-producer MIDI queue).
+    engine.setSustainPedal(false);
+    engine.setPitchBend(0.f);
+    engine.setModWheel(0.f);
+    engine.allNotesOff();
+    const uint64_t n = panicRequests.fetch_add(1) + 1;
+    std::cout << "[PANIC] all notes off (" << origin << ", #" << n << ")\n";
+}
+
 void StageApp::registerProgramRoutes() {
     // ---- v32.4 PANIC: every voice fades out (18 / 12 / 7 ms), sustain released, bend and
     // wheel centred. Effect tails keep ringing (a hard cut would click).
     svr.Post("/api/panic", [this](const httplib::Request&, httplib::Response& res) {
-        engine.setSustainPedal(false);
-        engine.setPitchBend(0.f); engine.setModWheel(0.f);
-        engine.allNotesOff();
-        std::cout << "[PANIC] all notes off\n";
-        res.set_content(R"({"ok":true})", "application/json");
+        panic("http");
+        res.set_content(json{{"ok", true}, {"request", panicRequests.load()}}.dump(), "application/json");
     });
     svr.Post("/api/audio/counters/reset", [this](const httplib::Request&, httplib::Response& res) {
         engine.resetAudioCounters();
@@ -196,15 +206,27 @@ void StageApp::registerProgramRoutes() {
         activeProgramSlot = std::clamp(saved.value("activeSlot", activeProgramSlot), 0, kProgramSlots - 1);
         // The restored buffer is unsaved work again: keep it marked as edited.
         for (auto& dirty : moduleDirty) dirty.store(true);
-        sessionRecovery = nullptr;
-        { std::error_code ec; fs::remove(sessionDir / "recovery.json", ec); }
+        // v40: the restored file is archived (not deleted); if that fails it stays pending and is
+        // offered again next time, and the UI is told.
+        std::string error;
+        const bool archived = archiveSessionFile(sessionDir / "recovery.json", error);
+        sessionRecovery = archived ? json(nullptr) : readRecoveryInfo();
         std::cout << "[SESSION] restored autosave from " << saved.value("savedAt", std::string("?")) << "\n";
-        res.set_content(json({{"ok", true}, {"params", serializeParams(engine.getCurrentParams())}}).dump(), "application/json");
+        json out = {{"ok", true}, {"params", serializeParams(engine.getCurrentParams())}};
+        if (!archived) out["warning"] = "Sesión restaurada, pero no se pudo archivar recovery.json (" + error + "): se ofrecerá de nuevo";
+        res.set_content(out.dump(), "application/json");
     });
     svr.Post("/api/session/discard", [this](const httplib::Request&, httplib::Response& res) {
+        // Explicit user choice: delete. A failure is reported and the recovery stays available.
         std::lock_guard<std::mutex> lock(dataMutex);
+        std::error_code ec;
+        fs::remove(sessionDir / "recovery.json", ec);
+        if (ec) {
+            res.status = 500;
+            res.set_content(json{{"ok", false}, {"error", "No se pudo borrar recovery.json: " + ec.message()}}.dump(), "application/json");
+            return;
+        }
         sessionRecovery = nullptr;
-        { std::error_code ec; fs::remove(sessionDir / "recovery.json", ec); }
         res.set_content(R"({"ok":true})", "application/json");
     });
 

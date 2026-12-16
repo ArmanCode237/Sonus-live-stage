@@ -113,12 +113,11 @@ export function ProgramPads() {
               title={`${storeMode ? 'Guardar en' : 'Recuperar'} programa ${i + 1}: ${programs[i]?.name ?? `Program ${i + 1}`}`}
               aria-label={`Programa ${i + 1}: ${programs[i]?.name ?? `Program ${i + 1}`}`}
               aria-pressed={i === active && !storeMode} {...mapAttrsFor(effective, `programSlot${String(i + 1).padStart(2, '0')}`)}>
+              {/* v41: number and name inside the key; the active program lights its LED and edge. */}
               <span className="pad__number">{String(i + 1).padStart(2, '0')}</span>
-              <span className="pad__caption" aria-hidden="true">PROGRAM</span>
-              <span className="pad__oval" aria-hidden="true" />
+              <span className="pad__name" aria-hidden="true">{programs[i]?.name ?? `Program ${i + 1}`}</span>
               <span className={`led pad__led${i === active ? ' is-on' : ''}`} aria-hidden="true" />
             </button>
-            <span className="pad__name" title={programs[i]?.name}>{programs[i]?.name ?? `Program ${i + 1}`}</span>
           </div>
         ))}
       </div>

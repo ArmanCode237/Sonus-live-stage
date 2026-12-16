@@ -16,6 +16,12 @@ import './browser/browser.css';
 import './styles/hardware-finish.css';
 import './styles/viewport-guard.css';
 import './styles/value-readout.css';
+import './styles/studio-redesign.css';
+import './styles/controls.css';
+import './styles/synth-rack.css';
+import './styles/perform-v46.css';
+import './styles/ui-fixes-v46.css';
+import './styles/instrument-v49.css';
 
 applyTheme();
 installUiZoom(); // escala (nativa o CSS) antes del primer pintado

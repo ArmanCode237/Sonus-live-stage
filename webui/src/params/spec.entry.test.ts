@@ -46,13 +46,28 @@ describe('typed values', () => {
   it('keeps the decimals typed (no grid on typed values)', () => {
     expect(parseEntry(makeSpec('synthTune', -100, 100), '-3.25', 0)).toBe(-3.25);
     expect(parseEntry(makeSpec('outGainDb', -24, 24), '+2,5 dB', 0)).toBe(2.5);   // comma decimal
-    expect(parseEntry(makeSpec('synthMasterVol', 0, 1.5), '72.5', 1)).toBeCloseTo(0.725);
+    expect(parseEntry(makeSpec('L1_oscALevel', 0, 1), '72.5', 1)).toBeCloseTo(0.725);
   });
   it('readouts keep typed decimals visible', () => {
-    expect(formatValue(makeSpec('synthMasterVol', 0, 1.5), 0.725)).toBe('72.5 %');
-    expect(formatValue(makeSpec('synthMasterVol', 0, 1.5), 0.72)).toBe('72 %');
+    expect(formatValue(makeSpec('L1_oscALevel', 0, 1), 0.725)).toBe('72.5 %');
+    expect(formatValue(makeSpec('L1_oscALevel', 0, 1), 0.72)).toBe('72 %');
     expect(formatValue(makeSpec('delayTimeMs', 1, 2000), 250.5)).toBe('250.5 ms');
     expect(formatValue(makeSpec('delayTimeMs', 1, 2000), 250)).toBe('250 ms');
+  });
+  it('volumes read 0–100 of their real range; entry inverts it', () => {
+    const vol = makeSpec('synthMasterVol', 0, 1.5);
+    expect(formatValue(vol, 1.5)).toBe('100');
+    expect(formatValue(vol, 0.75)).toBe('50');
+    expect(formatValue(vol, 1)).toBe('67');                    // unity gain = 2/3 of the range
+    expect(formatValue(vol, 0.8137)).toBe('54');               // whole numbers on screen only
+    expect(parseEntry(vol, '50', 1)).toBeCloseTo(0.75);
+    expect(parseEntry(vol, '100', 1)).toBe(1.5);
+    expect(parseEntry(vol, '67.5', 1)).toBeCloseTo(1.0125);    // typed decimals keep their precision
+    expect(parseEntry(vol, '140', 1)).toBe(1.5);               // clamped to the real range
+    for (const id of ['volume', 'pianoVolume', 'organVolume', 'pianoLayerVol3', 'L4_vol']) expect(formatValue(makeSpec(id, 0, 1.5), 1.5)).toBe('100');
+    // Not volumes: levels of oscillators / sends and every dB control keep their units.
+    expect(formatValue(makeSpec('L1_lfoVolume', -1, 1), 0.5)).toBe('50 %');
+    expect(formatValue(makeSpec('synthOutGainDb', -24, 24), -3)).toBe('-3 dB');
   });
   it('pan, booleans, clamping and garbage', () => {
     const pan = makeSpec('synthPan', -1, 1);

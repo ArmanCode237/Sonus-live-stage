@@ -124,9 +124,13 @@ add_subdirectory(third_party/mt32emu EXCLUDE_FROM_ALL)
 add_library(stage_msfa STATIC
     src/dsp/Dx7Engine.cpp
     src/dsp/Mt32Engine.cpp
+    src/dsp/D50Engine.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc
     third_party/msfa/fm_core.cc third_party/msfa/fm_op_kernel.cc third_party/msfa/freqlut.cc
     third_party/msfa/lfo.cc third_party/msfa/pitchenv.cc third_party/msfa/porta.cpp third_party/msfa/sin.cc)
+# v45 D-50: PicoFaceD5 (GPL-3.0-or-later, third_party/picofaced5/LICENSE), header-only;
+# needs no Roland data (PCM partials read the user's own wave ROM dumps from roms/d50).
+target_include_directories(stage_msfa PRIVATE third_party/picofaced5/include)
 target_link_libraries(stage_msfa PUBLIC mt32emu)
 link_libraries(stage_msfa mt32emu)
 
@@ -404,6 +408,11 @@ if(STAGE_BUILD_SAMPLE_TESTS)
   target_include_directories(LiveStageMt32TimbreCheck PRIVATE src)
   target_link_libraries(LiveStageMt32TimbreCheck PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME mt32_timbre_v38 COMMAND LiveStageMt32TimbreCheck WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v45: native D-50 patches (PicoFaceD5) on the LA · MT-32 engine, without ROMs.
+  add_executable(LiveStageD50NativeCheck tests/v45_d50_native.cpp src/app/D50Import.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageD50NativeCheck PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageD50NativeCheck PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME d50_native_v45 COMMAND LiveStageD50NativeCheck WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # v39: unison inside the oscillator (16 copies, DETUNE POWER, BLEND, STACK, FRAME SPREAD).
   add_executable(LiveStageUnisonV39Check tests/v39_unison.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
   target_include_directories(LiveStageUnisonV39Check PRIVATE src src/core src/dsp)

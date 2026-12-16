@@ -89,6 +89,8 @@ export interface EngineState {
   /** v32.4 live safety: DSP load (render time / buffer, avg and decaying peak), MIDI clock,
    *  audio watchdog, session recovery and samples missing from the 8 programs. */
   dspLoad?: number; dspPeak?: number; maxRenderMicros?: number; midiDropped?: number;
+  /** v40 PANIC telemetry: commands accepted by the app / all-notes-off passes run by the audio thread. */
+  panic?: { requested: number; processed: number };
   midiClockSync?: boolean; midiClockActive?: boolean; midiClockBpm?: number;
   audioRecovering?: boolean; audioRecoveries?: number;
   sessionRecovery?: { savedAt: string; programName: string } | null;
@@ -200,4 +202,8 @@ export interface Dx7Bank { id: string; name: string; source: 'factory' | 'user';
 export interface Mt32Status { ok: boolean; loaded: boolean; control: string; pcm: string; message: string; folders: string[]; sounds: string[] }
 
 /** A Roland D-50 patch bank found under roms/ (64 patches, numbered 11-88 on the D-50). */
-export interface D50Bank { id: string; name: string; patches: { n: number; name: string; upper: string; lower: string; mode: string }[] }
+/** v45: `pcm` / `partials` are bit sets of the sounding partials (U1 U2 L1 L2) that play PCM waves / sound at all. */
+export interface D50Bank { id: string; name: string; source?: 'project' | 'user'; writable?: boolean; patches: { n: number; name: string; upper: string; lower: string; mode: string; pcm?: number; partials?: number }[] }
+
+/** v45 D-50 wave ROM status (PCM partials of native D-50 patches). */
+export interface D50Status { ok: boolean; pcmLoaded: boolean; message: string; folders: string[] }

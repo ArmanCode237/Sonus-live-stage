@@ -49,7 +49,7 @@ export function Mt32Browser({ layer }: { layer: number }) {
           {status && <Btn small plain led active={pop.open} onClick={() => pop.setOpen(!pop.open)}>DÓNDE COLOCARLAS ▾</Btn>}
         </div>
       )}
-      <p className="voice-card__hint">Munt (libmt32emu) · LA32, PCM y reverb emulados · el timbre se edita abajo en EDITOR MT-32</p>
+      <p className="voice-card__hint">Munt (libmt32emu) · LA32, PCM y reverb emulados · el timbre se edita en PARCIALES</p>
       {pop.open && (loaded ? (
         <VoicePopover title={query.trim() ? `RESULTADOS · «${query.trim()}»` : 'TIMBRES · A01–B64'} onClose={() => pop.setOpen(false)}>
           <ul className="dx7__voices" aria-label="Timbres MT-32">

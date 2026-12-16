@@ -65,6 +65,8 @@
 .knob--sm .knob__svg { width: var(--knob-sm); height: var(--knob-sm); }
 .knob--lg .knob__svg { width: var(--knob-lg); height: var(--knob-lg); }
 .knob__dot { fill: #3b1512; }
+/* v41 value arc: only the SYNTH page shows it (synth-workspace.css) */
+.knob__track, .knob__arc { display: none; }
 .knob__dot.is-lit { fill: var(--led); filter: drop-shadow(0 0 2px rgba(255, 42, 31, .95)); }
 .knob__skirt { fill: #111214; stroke: #000; stroke-width: 1.2; }
 .knob__grip { stroke: #2a2c2f; stroke-width: 1.6; stroke-linecap: round; }

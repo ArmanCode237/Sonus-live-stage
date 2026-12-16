@@ -11,6 +11,7 @@ import { Btn, Empty, Lcd, Panel, ParamSegmented, ParamToggle, Row } from '../../
 import { Drawbar } from '../shared/Drawbar';
 import { DirtyTag } from '../../ui/DirtyTag';
 import { ModuleTabs } from '../shared/ModuleTabs';
+import { HeadVolume } from '../shared/HeadVolume';
 import { OrganSoundBrowser } from '../../browser/ModuleBrowsers';
 
 function DrawbarPresets() {
@@ -33,7 +34,7 @@ function ModelPanel() {
   useEffect(() => { api.organFactory().then(setFactory).catch(() => {}); }, []);
   return (
     <Panel title="ORGAN" power={{ id: 'organEnabled', label: 'Organ' }} className="panel--module organ-model"
-      actions={<><DirtyTag module={2} /><Btn small variant="browse" onClick={() => setBrowsing(true)} title="Buscar y organizar presets de fábrica y de usuario">BROWSER</Btn></>}>
+      actions={<><DirtyTag module={2} /><Btn small variant="browse" onClick={() => setBrowsing(true)} title="Buscar y organizar presets de fábrica y de usuario">BROWSER</Btn><HeadVolume id="organVolume" /></>}>
       {browsing && <OrganSoundBrowser onClose={() => setBrowsing(false)} />}
       <Lcd className="patch-lcd">
         <div className="patch-lcd__top"><span>MODEL {String(Math.round(model) + 1).padStart(2, '0')} / {ORGAN_MODELS.length}</span></div>
@@ -51,7 +52,7 @@ function ModelPanel() {
         </>
       )}
       <div className="knobs">
-        <ParamKnob id="organVolume" label="LEVEL" /><ParamKnob id="organDrive" label="DRIVE" />
+        <ParamKnob id="organDrive" label="DRIVE" />
         <ParamKnob id="organPan" label="PAN" size="sm" /><ParamKnob id="organTune" label="TUNE" size="sm" />
       </div>
     </Panel>

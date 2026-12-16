@@ -19,7 +19,7 @@ json serializeParams(const SynthPresetParams& p) {
         synthLayersArr.push_back({
             {"enabled", c.enabled},
             {"waveType", c.waveType},{"synthesisType",c.synthesisType},
-            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"mt32Program",c.mt32Program},{"mt32Timbre",c.synthesisType==6&&c.mt32Custom?mt32TimbreToHex(c.mt32Timbre):std::string()},{"mt32Name",c.mt32Custom?mt32TimbreName(c.mt32Timbre):std::string()},
+            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"mt32Program",c.mt32Program},{"mt32Timbre",c.synthesisType==6&&c.mt32Custom?mt32TimbreToHex(c.mt32Timbre):std::string()},{"mt32Name",c.mt32Custom?mt32TimbreName(c.mt32Timbre):std::string()},{"d50Patch",c.synthesisType==6&&c.d50Native?d50PatchToHex(c.d50Patch):std::string()},{"d50Name",c.d50Native?d50PatchName(c.d50Patch):std::string()},
             {"fmIndex",c.fmIndex},{"fmRatio",c.fmRatio},{"wavetableMorph",c.wavetableMorph},
             {"wheelMode",c.wheelMode},{"wheelCutoffOctaves",c.wheelCutoffOctaves},{"wheelAmpDb",c.wheelAmpDb},{"wheelVibratoCents",c.wheelVibratoCents},{"wheelVibratoRateHz",c.wheelVibratoRateHz},{"wheelWtMorph",c.wheelWtMorph},
             {"voiceMode",c.voiceMode},{"portamento",c.portamento},{"portamentoEnabled",c.portamentoEnabled},{"glideMode",c.glideMode},{"slide",c.slide},
@@ -573,6 +573,12 @@ SynthPresetParams deserializeParams(const json& j, const SynthPresetParams& fall
                 const std::string th=lp.value("mt32Timbre",std::string());
                 c.mt32Custom=!th.empty()&&mt32TimbreFromHex(th,c.mt32Timbre);
                 c.mt32Revision=nextMt32Revision();
+            }
+            // v45: a native D-50 patch (empty / missing: the layer plays MT-32 timbres).
+            if(lp.contains("d50Patch")||lp.contains("mt32Timbre")||lp.contains("synthesisType")){
+                const std::string dh=lp.value("d50Patch",std::string());
+                c.d50Native=!dh.empty()&&d50PatchFromHex(dh,c.d50Patch);
+                if(c.d50Native){c.d50Serial=nextD50Revision();c.d50Revision=c.d50Serial;}
             }
             c.fmIndex=lp.value("fmIndex",c.fmIndex);c.fmRatio=lp.value("fmRatio",c.fmRatio);
             c.wavetableMorph=lp.value("wavetableMorph",c.wavetableMorph);

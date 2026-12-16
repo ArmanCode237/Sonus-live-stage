@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <map>
 
+#include "dsp/D50Engine.h"
 #include "dsp/Mt32Engine.h"
 
 namespace D50 {
@@ -181,6 +183,37 @@ bool parseBank(const std::vector<uint8_t>& d, std::vector<Patch>& patches, std::
     return true;
 }
 
+std::vector<uint8_t> writeBank(const std::vector<Patch>& patches) {
+    std::vector<uint8_t> flat;
+    for (size_t n = 0; n < patches.size() && n < 64; ++n) flat.insert(flat.end(), patches[n].begin(), patches[n].end());
+    std::vector<uint8_t> out;
+    for (size_t pos = 0; pos < flat.size(); pos += 256) {
+        const int addr = BANK_BASE + int(pos);
+        const uint8_t a1 = uint8_t((addr >> 14) & 0x7f), a2 = uint8_t((addr >> 7) & 0x7f), a3 = uint8_t(addr & 0x7f);
+        out.insert(out.end(), {0xF0, 0x41, 0x00, 0x14, 0x12, a1, a2, a3});
+        int sum = a1 + a2 + a3;
+        for (size_t k = pos; k < std::min(flat.size(), pos + 256); ++k) { out.push_back(flat[k] & 0x7f); sum += flat[k] & 0x7f; }
+        out.push_back(uint8_t((128 - sum % 128) % 128));
+        out.push_back(0xF7);
+    }
+    return out;
+}
+
+void setPatchName(Patch& p, const std::string& name) {
+    for (int i = 0; i < 18; ++i) {
+        const char c = i < int(name.size()) ? name[size_t(i)] : ' ';
+        const char* hit = std::strchr(kCharset, c);
+        p[size_t(PATCH + i)] = uint8_t(hit && c ? hit - kCharset : 0);
+    }
+}
+
+Patch initPatch() {
+    const auto bytes = SonusDSP::d50InitPatch();          // v47: the INIT lives in the engine (WorkstationHost uses it too)
+    Patch p{};
+    std::copy(bytes.begin(), bytes.end(), p.begin());
+    return p;
+}
+
 std::string patchName(const Patch& p) { return decodeName(p, PATCH, 18); }
 std::string upperToneName(const Patch& p) { return decodeName(p, UCOM, 10); }
 std::string lowerToneName(const Patch& p) { return decodeName(p, LCOM, 10); }
@@ -223,6 +256,25 @@ json toSynthParams(const Patch& p) {
                    {"synthPortamentoEnabled", solo && p[PATCH + 28] > 0}, {"synthPortamento", p[PATCH + 28] / 100.f * 1.5f},
                    {"synthGlideMode", 1}, {"synthSlide", 0.0}, {"synthFx", fx}, {"synthFxSends", json::array()}};
     return params;
+}
+
+json toNativeParams(const Patch& p) {
+    SonusDSP::D50PatchBytes bytes{};
+    std::copy(p.begin(), p.end(), bytes.begin());
+    // Layer 1 plays the whole patch; its own effects stay off (the D-50 has chorus and reverb).
+    json layers = json::array();
+    layers.push_back({{"enabled", true}, {"synthesisType", 6}, {"mt32Program", 0}, {"mt32Timbre", ""},
+                      {"d50Patch", SonusDSP::d50PatchToHex(bytes)}, {"insertFx", insertFx()},
+                      {"keyLow", 0}, {"keyHigh", 127}, {"octave", 0}, {"semitones", 0}, {"detuneCents", 0.0},
+                      {"pan", 0.0}, {"volume", .8}});
+    while (layers.size() < 4) layers.push_back({{"enabled", false}, {"synthesisType", 0}, {"mt32Timbre", ""}, {"d50Patch", ""}, {"insertFx", insertFx()}});
+    json fx = {{"chorusEnabled", false}, {"delayEnabled", false}, {"driveEnabled", false}, {"autoPanEnabled", false},
+               {"phaserEnabled", false}, {"tremoloEnabled", false}, {"flangerEnabled", false}, {"reverbEnabled", false}};
+    // Solo key modes, portamento and the bender range are the patch's own (the engine plays them).
+    return {{"synthEnabled", true}, {"synthMasterVol", .82}, {"synthMacroCutoff", 1.0},
+            {"synthWheelGlobalCutoff", 0.0}, {"synthWheelGlobalAmpDb", 0.0}, {"layers", layers},
+            {"synthVoiceMaster", true}, {"synthVoiceMode", 0}, {"synthPortamentoEnabled", false}, {"synthPortamento", 0.0},
+            {"synthGlideMode", 1}, {"synthSlide", 0.0}, {"synthFx", fx}, {"synthFxSends", json::array()}};
 }
 
 } // namespace D50

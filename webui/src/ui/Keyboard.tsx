@@ -1,8 +1,12 @@
 // 88-key visualizer (A0–C8). Shows notes held by MIDI (red) or by the sustain
 // pedal (amber); clicking a key plays it through the engine.
-import { memo, useMemo, useRef } from 'react';
+// v40: every pointer (mouse, pen, each finger) is tracked on its own; a key sounds while at least
+// one pointer holds it. Everything the keyboard holds is released when it is hidden / unmounted,
+// when the window loses focus or goes to the background, and on pointer cancel — never by PANIC.
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { engine } from '../store/engine';
 import { useEngine } from '../store/hooks';
+import { KeyHolds } from './keyHolds';
 
 const FIRST = 21, LAST = 108;
 const BLACK = new Set([1, 3, 6, 8, 10]);
@@ -26,13 +30,32 @@ export const Keyboard = memo(function Keyboard() {
     if (signature) for (const part of signature.split(',')) { const [k, s] = part.split(':').map(Number); map.set(k, s); }
     return map;
   }, [signature]);
-  const down = useRef(new Set<number>());
-  const press = (note: number) => { if (!down.current.has(note)) { down.current.add(note); engine.note(note, true, 100); } };
-  const release = (note: number) => { if (down.current.delete(note)) engine.note(note, false); };
+  const holds = useRef<KeyHolds>();
+  if (!holds.current) holds.current = new KeyHolds((note, on) => engine.note(note, on, 100));
+  useEffect(() => {
+    const h = holds.current!;
+    const releaseAll = () => h.releaseAll();
+    const onVisibility = () => { if (document.hidden) h.releaseAll(); };
+    // A release outside any key (the pointer left the window, a capture was lost…).
+    const onPointerUp = (e: PointerEvent) => h.up(e.pointerId);
+    window.addEventListener('blur', releaseAll);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', releaseAll);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      document.removeEventListener('visibilitychange', onVisibility);
+      h.releaseAll();   // keyboard hidden / unmounted
+    };
+  }, []);
   const cls = (note: number) => { const s = held.get(note); return s === undefined ? '' : s === 1 ? ' is-down' : ' is-sustained'; };
   const handlers = (note: number) => ({
-    onPointerDown: (e: React.PointerEvent) => { e.currentTarget.releasePointerCapture?.(e.pointerId); press(note); },
-    onPointerUp: () => release(note), onPointerLeave: () => release(note), onPointerCancel: () => release(note),
+    onPointerDown: (e: React.PointerEvent) => { e.currentTarget.releasePointerCapture?.(e.pointerId); holds.current!.down(e.pointerId, note); },
+    onPointerUp: (e: React.PointerEvent) => holds.current!.up(e.pointerId, note),
+    onPointerLeave: (e: React.PointerEvent) => holds.current!.up(e.pointerId, note),
+    onPointerCancel: (e: React.PointerEvent) => holds.current!.up(e.pointerId, note),
   });
   return (
     <div className="keyboard" aria-label="Teclado de 88 teclas">

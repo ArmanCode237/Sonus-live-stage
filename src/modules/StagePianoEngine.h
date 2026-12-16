@@ -345,6 +345,8 @@ public:
             maxTime,elapsedMicros,std::memory_order_relaxed)){}
     }
     uint64_t getMidiDroppedEvents() const noexcept { return midiDropped_.load(std::memory_order_relaxed); }
+    /** v40: all-notes-off passes the audio thread has actually run (PANIC, INIT, CC 120 / 123). */
+    uint64_t getAllNotesOffProcessed() const noexcept { return allNotesOffProcessed_.load(std::memory_order_relaxed); }
     uint64_t getAudioUnderflows() const noexcept {return audioUnderflows_.load(std::memory_order_relaxed);}
     uint64_t getAudioOverBudgetCallbacks() const noexcept {return audioOverBudget_.load(std::memory_order_relaxed);}
     uint64_t getMaxAudioRenderMicros() const noexcept {return maxAudioRenderMicros_.load(std::memory_order_relaxed);}
@@ -506,6 +508,7 @@ private:
     std::atomic<size_t> midiWriteIdx_{0};
     std::atomic<size_t> midiReadIdx_{0};
     std::atomic<uint64_t> midiDropped_{0};
+    std::atomic<uint64_t> allNotesOffProcessed_{0};
     // If a bounded queue overflows, do not lose safety-critical key releases.
     std::array<std::atomic<uint64_t>,2> emergencyNoteOffMasks_{};
     std::atomic<bool> emergencyAllNotesOff_{false};

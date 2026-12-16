@@ -1,6 +1,6 @@
-// EDITOR · KEYZONES · FX RACK of each module (piano, synth, organ). v39: a side bar with
-// icons instead of the tab strip on top — it frees a row of height for the editor and keeps
-// the module's name, the section links and its output meter in one column.
+// EDITOR · KEYZONES · FX RACK · LIBRERÍA of each module (piano, synth, organ).
+// v42: a bar ON TOP of the module (name · sections · links · output meter), so the app's own
+// side bar (FX/MIX · ZONES · LIBRARY · SETUP) is the only side bar on screen.
 // The same components appear in the global ZONES and FX/MIX pages (overview for programs).
 // v40 LIBRERÍA: a temporary section — the module's sound browser takes the central block and
 // closing it (×, ESC, or after choosing) returns to the section you came from.

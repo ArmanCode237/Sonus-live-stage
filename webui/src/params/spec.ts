@@ -18,6 +18,7 @@ export interface ParamSpec {
 
 const UNIT_RULES: [RegExp, Unit][] = [
   [/(Unipolar|RandStart)$/, 'bool'],                  // v38 LFO switches
+  [/^pianoZone\dOct$/, 'oct'],                     // v46 piano layer octave (PERFORM knob)
   [/_osc[BC](Oct|Table)$|_filterRouting$|Shape$/, 'int'], // v38 OSC B/C octave and table, filter routing, envelope shapes
   [/_osc[BC]Fine$/, 'ct'],
   [/_uniStack$/, 'int'],                              // v39 unison stack style
@@ -42,6 +43,15 @@ const UNIT_RULES: [RegExp, Unit][] = [
 ];
 const LINEAR_HZ = /(lfoRate|Rate|rate|VibRate|pwmRate|VibratoRate)/;
 
+// v41 presentation layer: volume controls read 0–100 = their position in the real range
+// (toNorm × 100, the same linear / log curve the knob and fader already use). Engine value,
+// range, curve, steps, mappings and saved data are untouched; only the readout and typed entry
+// convert. Gains, EQ, thresholds and meters keep their dB / real units.
+const VOLUME_IDS = /^(volume|pianoVolume|synthMasterVol|organVolume|pianoLayerVol\d+|L\d_vol)$/;
+export const isVolumeSpec = (spec: ParamSpec) => spec.unit === '%' && VOLUME_IDS.test(spec.id);
+/** 0–100 readout of a volume (unrounded); the readout shows it rounded to a whole number. */
+export const volumeDisplay = (spec: ParamSpec, value: number) => toNorm(spec, value) * 100;
+
 export function inferUnit(id: string): Unit {
   for (const [re, unit] of UNIT_RULES) if (re.test(id)) return unit;
   return '%';
@@ -51,7 +61,7 @@ export function makeSpec(id: string, min: number, max: number): ParamSpec {
   const unit = inferUnit(id);
   const positive = min > 0;
   const log = positive && max / min >= 40 && (unit === 'Hz' ? !LINEAR_HZ.test(id) : unit === 's' || unit === 'ms');
-  const step = unit === 'int' || unit === 'bool' || unit === 'st' && /semi|Semi|Trans|transpose|keyTrans/.test(id) || unit === 'oct' && /oct$|octave$/.test(id) ? 1 : undefined;
+  const step = unit === 'int' || unit === 'bool' || unit === 'st' && /semi|Semi|Trans|transpose|keyTrans/.test(id) || unit === 'oct' && /oct$|octave$|^pianoZone\dOct$/.test(id) ? 1 : undefined;
   // Multipliers rest at ×1 (neutral) when their range includes it.
   const defaultValue = unit === 'pan' || (min < 0 && max > 0) ? 0 : unit === 'x' && /MacroCutoff$/.test(id) && min < 1 && max > 1 ? 1 : min;
   return { id, min, max, unit, log, step, defaultValue };
@@ -89,6 +99,7 @@ export function formatValue(spec: ParamSpec, value: number | undefined): string 
     case 'x': return /MacroCutoff$/.test(spec.id) ? `×${value.toFixed(2)}` : trim(value, 2);
     case 'raw': return trim(value, 3);
     default: {
+      if (isVolumeSpec(spec)) return String(Math.round(volumeDisplay(spec, value)));
       // Percent of the parameter range (levels 0..1.5 show 150 %).
       const pct = spec.max <= 2 && spec.min >= -2 ? value * 100 : ((value - spec.min) / (spec.max - spec.min)) * 100;
       // Whole percents as before; a typed decimal (72.5 %) stays visible.
@@ -210,7 +221,8 @@ export function parseEntry(spec: ParamSpec, text: string, current: number, forma
     case 'bool': v = n >= 0.5 ? 1 : 0; break;
     case 's': v = n / 1000; break;                         // readNumber gives ms
     case 'pan': v = n / 100; break;
-    case '%': v = pctSpan(spec) === 1 ? n / 100 : spec.min + (n / 100) * (spec.max - spec.min); break;
+    case '%':
+      if (isVolumeSpec(spec)) { v = fromNorm(spec, n / 100); break; } v = pctSpan(spec) === 1 ? n / 100 : spec.min + (n / 100) * (spec.max - spec.min); break;
     default: v = n;
   }
   if (spec.step) v = Math.round(v / spec.step) * spec.step;

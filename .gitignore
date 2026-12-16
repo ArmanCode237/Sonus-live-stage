@@ -15,6 +15,9 @@ roms/*
 !roms/mt32/
 roms/mt32/*
 !roms/mt32/LEEME.txt
+!roms/d50/
+roms/d50/*
+!roms/d50/LEEME.txt
 dist/
 
 # v33: WebView2 static loader for the VST3 (downloaded by build-vst3.ps1, 11 MB)

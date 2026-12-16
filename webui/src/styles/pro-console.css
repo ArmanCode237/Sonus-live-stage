@@ -27,39 +27,12 @@
 .brand__copy strong{font-size:14px;font-weight:850;letter-spacing:.075em;color:var(--on-chassis);white-space:nowrap}
 .brand__copy strong span{font-weight:650;opacity:.82}
 .crumb{display:flex;align-items:center;gap:6px;font:800 10.5px/1 var(--display);letter-spacing:.16em;color:var(--on-chassis-soft);white-space:nowrap}
-.nav{display:flex;align-items:center;justify-content:center;gap:10px;flex:1 1 auto;min-width:0}
 /* Two groups: instruments (modules) and tools (FX/MIX, ZONES, LIBRARY, SETTINGS). */
-.nav__group{display:flex;align-items:center;gap:3px;min-width:0;padding:2px;border-radius:10px}
-.nav__group--instruments{background:var(--chrome-box);border:1px solid var(--line)}
-.nav__group--tools{position:relative;padding-left:12px}
-.nav__group--tools::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:1px;background:var(--on-chassis-soft);opacity:.45}
-.nav__group--tools .nav__link{font-size:10.5px;opacity:.9}
-.nav__link{display:inline-flex;align-items:center;gap:7px;flex:0 1 auto;min-width:0;height:34px;padding:0 10px;
-  font-size:11px;font-weight:750;letter-spacing:.06em;white-space:nowrap;text-decoration:none;
-  color:var(--on-chassis-soft);background:transparent;border:1px solid transparent;border-radius:8px;
-  transition:background .16s var(--ease),color .16s,border-color .16s}
-.nav__text{overflow:hidden;text-overflow:ellipsis}
-.nav__icon{font-size:16px;font-weight:500;line-height:1;opacity:.85}
-.nav__link:hover{background:var(--nav-hover);color:var(--on-chassis)}
-.nav__link.is-active{color:#fff;background:linear-gradient(180deg,var(--rubber-hi),var(--rubber));border-color:var(--rubber-edge);
-  box-shadow:inset 0 1px 0 #ffffff14,0 2px 6px #0004}
-.nav__link.is-active .nav__icon{color:var(--led);opacity:1}
-.status{display:flex;align-items:center;gap:9px;height:34px;flex:none;padding:0 10px;white-space:nowrap;
-  font:600 10.5px/1 var(--display);color:var(--oled);background:var(--oled-bg);border:1px solid var(--line);border-radius:8px}
-.status--offline{color:var(--amber)}
-.status__item{display:inline-flex;align-items:center;gap:5px}
-.status__item b{color:#fff}
-.status__item+.status__item{padding-left:9px;border-left:1px solid var(--line)}
-.status__item.is-ok{color:var(--green)}
-.status__item.is-warn{color:var(--amber)}
 .tempo{display:flex;align-items:center;gap:6px;height:34px;padding:0 6px;flex:none;background:var(--chrome-box);border:1px solid var(--line);border-radius:8px}
 .tempo__label,.tempo__unit{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--on-chassis-soft)}
 .tempo__input{width:4ch;height:24px;text-align:center;color:var(--oled);background:var(--oled-bg);border:1px solid var(--value-edge);border-radius:4px;font:700 13px var(--display)}
 .tempo .btn{min-height:24px}
 .head-btn{min-height:30px;flex:none}
-.theme-switch__swatch{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 0 1px #0008,inset 0 1px 0 #fff5}
-.theme-switch__swatch--stage{background:linear-gradient(145deg,#e0303a,#8e0f16)}
-.theme-switch__swatch--studio{background:linear-gradient(145deg,#4f6a80,#141c25)}
 .console__main{min-height:0;min-width:0;overflow:hidden;padding:clamp(8px,calc(var(--dh) * 1),14px) clamp(10px,calc(var(--dw) * 1),18px)}
 .console__keys{padding:6px clamp(10px,calc(var(--dw) * 1.2),20px) 8px;background:var(--well-bg);border-top:1px solid var(--line)}
 .view-loading{display:grid;place-items:center;height:100%;gap:12px;letter-spacing:.14em;color:var(--muted)}
@@ -236,62 +209,37 @@ button.list__main:hover,.browser__item:hover:not(:disabled){background:var(--sur
 /* 08 · VIEWPORT ADAPTATION (shell + MAIN; other views in views.css) */
 /* Cabecera (v34): la navegación nunca se trunca ni se encoge. Al estrecharse el lienzo se
    compactan, por este orden: iconos de la nav, textos secundarios, monitor, marca y aviso. */
-.nav{flex:1 0 auto}
-.nav__link{flex:none}
-.nav__text{overflow:visible}
 .head-alert__short{display:none}
 @container console (max-width:2300px){
-  .nav__icon{display:none}
-  .nav__link{padding-inline:9px}
-  .status__item:nth-child(2){display:none}            /* VOICES (también en el display de PERFORM) */
-  .theme-switch .head-btn__text{display:none}
-  .head-switch{padding:0 9px}
   .head-alert__long{display:none}
   .head-alert__short{display:inline}
 }
 @container console (max-width:1800px){
+  .head-panic{padding:0 11px;letter-spacing:.1em}
   .brand__copy strong span{display:none}
   .tempo__label{display:none}
-  .status__item:nth-child(3){display:none}            /* PEDAL */
-  .head-panic{padding:0 11px;letter-spacing:.1em}
-  .status{gap:7px;padding-inline:8px}
-  .status__item+.status__item{padding-left:7px}
 }
 @container console (max-width:1650px){
   .tempo__unit{display:none}
-  .status__dsp{display:none}
   .head-alert__text{display:none}
   .head-alert{padding:0 10px}
   .console__head{gap:8px}
 }
-@container console (max-width:1500px){
+@container console (max-width:1180px){
   .brand__copy{display:none}                          /* la pestaña activa ya indica la sección */
 }
 @container console (max-width:1400px){
-  .nav{gap:6px}
-  .nav__group--tools{padding-left:8px}
-  .nav__link{padding-inline:8px}
   .tempo__ext{padding:0 6px}
 }
 @container console (max-width:1320px){
-  .status__item:not(.is-bad):not(.is-warn):not(:first-child){display:none}
   .console__head{gap:6px;padding-inline:8px}
-  .nav__link{padding-inline:7px;letter-spacing:.04em}
-  .head-switch{padding:0 7px}
   .head-panic{padding:0 10px}
 }
 @container console (max-width:1200px){
-  .status{display:none}
-  .nav__link{padding-inline:6px;letter-spacing:.02em}
-  .nav__group--tools{padding-left:6px}
   .tempo__tap{padding:0 8px}
   .head-panic{padding:0 8px;letter-spacing:.06em}
 }
 @container console (max-width:1100px){
-  .nav__link{padding-inline:5px;font-size:10.5px}
-  .nav__group--tools .nav__link{font-size:10px}
-  .head-switch{gap:5px;padding:0 6px}
-  .head-group .theme-switch{display:none}             /* el tema sigue en SETTINGS → PANTALLA */
   .tempo{gap:4px}
 }
 /* PERFORM on narrower windows: centre column first, instruments below. */
@@ -322,7 +270,6 @@ button.list__main:hover,.browser__item:hover:not(:disabled){background:var(--sur
 .map-mode [data-map-scope="module"]:not(.led-switch)::after{background:var(--map-module);color:#fff}
 .map-mode [data-map-scope="program"]:not(.led-switch)::after{background:var(--map-program)}
 .map-mode [data-map-scope="sound"]:not(.led-switch)::after{background:var(--map-sound)}
-.map-switch.is-active{box-shadow:inset 0 0 0 1px var(--cyan)}
 
 .mapping-menu{position:fixed;z-index:70;width:min(400px,calc(calc(var(--vw) * 100) - 16px));max-height:calc(calc(var(--vh) * 100) - 16px);overflow:auto;display:flex;flex-direction:column;gap:8px;
   padding:10px 12px 12px;background:var(--modal-bg);border:1px solid var(--line-hi);border-top:3px solid var(--modal-edge);border-radius:10px;box-shadow:0 18px 50px #000b}
@@ -465,14 +412,14 @@ button.list__main:hover,.browser__item:hover:not(:disabled){background:var(--sur
 .lcd__foot b{color:var(--oled-strong)}
 .lcd .mini-lcd__name,.lcd .sound-bank__name,.lcd .patch-lcd__name{color:var(--oled-text);text-shadow:var(--oled-glow)}
 .program-lcd{display:flex;flex-direction:column;gap:4px;min-height:clamp(150px,calc(var(--dh) * 24),220px);padding:12px 15px 11px}
-.program-lcd__name{font:600 clamp(22px,calc(var(--dh) * 3.2),34px)/1.05 'Cascadia Mono',ui-monospace,'SF Mono',Menlo,'Consolas',monospace;letter-spacing:.02em;color:var(--oled-text);text-shadow:var(--oled-glow);
+.program-lcd__name{font:600 clamp(22px,calc(var(--dh) * 3.2),34px)/1.05 var(--display);letter-spacing:.02em;color:var(--oled-text);text-shadow:var(--oled-glow);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .program-lcd__status{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .program-lcd__engines{display:flex;flex-direction:column;gap:5px;min-height:60px}
 .oled-engine{display:grid;grid-template-columns:18px 48px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
 .oled-engine__icon{width:18px;height:18px;fill:none;stroke:#a1e6c9;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 3px #6cf0d655)}
 .oled-engine__type{font:700 10.5px var(--display);letter-spacing:.08em;color:#77b9a8}
-.oled-engine strong{font:600 14px/1.1 'Cascadia Mono',ui-monospace,'SF Mono',Menlo,'Consolas',monospace;color:#e1ffee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oled-engine strong{font:600 14px/1.1 var(--display);color:#e1ffee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .oled-engine--none{display:block;font:600 14px var(--display);color:#6fa598}
 
 /* --- keyboard: matching housing --- */
@@ -530,7 +477,7 @@ button.list__main:hover,.browser__item:hover:not(:disabled){background:var(--sur
 .dx7__bar .select{min-width:160px}
 .dx7__voices{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px;max-height:280px;overflow:auto}
 .dx7__voice{display:flex;align-items:baseline;gap:6px;width:100%;padding:5px 8px;background:var(--surface-2,#1b1e22);border:1px solid var(--border,#2d3238);border-radius:4px;
-  color:var(--text);font:600 11px/1.2 'Cascadia Mono',ui-monospace,'SF Mono',Menlo,'Consolas',monospace;text-align:left;cursor:pointer}
+  color:var(--text);font:600 11px/1.2 var(--display);text-align:left;cursor:pointer}
 .dx7__voice:hover{border-color:var(--border-hi,#4a525b)}
 .dx7__voice.is-active{border-color:var(--led);box-shadow:inset 0 0 0 1px var(--led)}
 .dx7__num{color:var(--label);font-size:10.5px}
@@ -578,7 +525,6 @@ body.is-mod-dragging .knob.is-mod-voice-only .knob__svg{cursor:not-allowed}
 
 /* v32.4 HEADER CLUSTER: monitor, tempo and the STAGE / MAP / KEYS group share the
    navigation's metrics (40 px boxes, 34 px keys) so the whole bar reads as one panel. */
-.status{height:40px;border-radius:10px;padding:0 12px;box-shadow:inset 0 1px 6px #000c}
 .tempo{height:40px;gap:8px;padding:0 3px 0 12px;border-radius:10px;background:var(--oled-bg);border:1px solid var(--line);box-shadow:inset 0 1px 6px #000c}
 .tempo__label,.tempo__unit{font:600 10px/1 var(--display);letter-spacing:.14em;color:var(--oled-dim)}
 .tempo__input{width:3.4ch;height:26px;padding:0;background:transparent;border:0;border-radius:4px;color:#fff;font:700 17px/1 var(--display);letter-spacing:.04em;text-shadow:0 0 6px #ffffff40}
@@ -593,16 +539,6 @@ body.is-mod-dragging .knob.is-mod-voice-only .knob__svg{cursor:not-allowed}
 .tempo__beat.is-flash{animation:tempo-beat .22s ease-out}
 @keyframes tempo-beat{0%{background:var(--led);box-shadow:0 0 8px var(--led)}100%{background:var(--led-off);box-shadow:none}}
 
-.head-group{display:flex;align-items:center;gap:3px;flex:none;padding:2px;border-radius:10px;background:var(--chrome-box);border:1px solid var(--line)}
-.head-switch{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 11px;cursor:pointer;
-  font:750 10.5px/1 var(--font);letter-spacing:.07em;white-space:nowrap;color:var(--on-chassis-soft);
-  background:transparent;border:1px solid transparent;border-radius:8px;transition:background .16s,color .16s,border-color .16s}
-.head-switch:hover{background:var(--nav-hover);color:var(--on-chassis)}
-.head-switch.is-active{color:#fff;background:linear-gradient(180deg,var(--rubber-hi),var(--rubber));border-color:var(--rubber-edge);box-shadow:inset 0 1px 0 #ffffff14,0 2px 6px #0004}
-.head-switch .led{width:7px;height:7px}
-.head-switch:focus-visible{outline:2px solid var(--focus-ring,var(--cyan));outline-offset:1px}
-.map-switch.is-active{box-shadow:inset 0 0 0 1px var(--cyan),0 2px 6px #0004}
-.map-switch.is-active .led{background:var(--cyan);box-shadow:0 0 7px var(--cyan)}
 
 /* v32.4 live safety: PANIC, EXT clock, DSP / alerts in the monitor, missing-samples chip */
 .head-panic{flex:none;height:40px;padding:0 14px;cursor:pointer;border-radius:10px;
@@ -616,8 +552,6 @@ body.is-mod-dragging .knob.is-mod-voice-only .knob__svg{cursor:not-allowed}
 .tempo__ext.is-on{color:#fff;border-color:var(--cyan)}
 .tempo__ext.is-on .led{background:var(--amber);box-shadow:0 0 6px var(--amber)}
 .tempo__ext.is-on.is-receiving .led{background:var(--green);box-shadow:0 0 6px var(--green)}
-.status__item.is-bad{color:#ff5a4e;font-weight:800}
-.status__dsp b{min-width:2ch;text-align:right}
 .head-alert{display:inline-flex;align-items:center;gap:6px;flex:none;height:40px;padding:0 12px;cursor:pointer;border-radius:10px;
   font:800 10px/1 var(--font);letter-spacing:.1em;color:#ffcf6a;background:var(--oled-bg);border:1px solid #ffb02e80}
 .head-alert .led{width:7px;height:7px;background:var(--amber);box-shadow:0 0 6px var(--amber)}
@@ -635,3 +569,111 @@ body.is-mod-dragging .knob.is-mod-voice-only .knob__svg{cursor:not-allowed}
 .hint--warn{color:var(--amber)}
 kbd{display:inline-block;min-width:1.6em;padding:1px 5px;font:700 .92em/1.3 var(--display);text-align:center;color:var(--text);
   background:var(--surface-2);border:1px solid var(--surface-2-edge-hi);border-bottom-width:2px;border-radius:4px}
+
+/* 10 · v41 SHELL: three navigation levels
+   top bar    instruments (PERFORM · PIANO · SYNTH · ORGAN), brand, tempo / TAP, PANIC, alerts
+   left rail  tools (FX / MIX · ZONES · LIBRARY) and, set apart at the bottom, SETTINGS
+   status bar engine, link, MIDI, voices, DSP, XRUN, pedal · MAP and on-screen keyboard toggles
+   Same geometry in both themes: only colour tokens differ. */
+:root{--rail-w:clamp(60px,calc(var(--dw) * 4.6),76px);--statusbar-h:24px}
+.console{grid-template-columns:var(--rail-w) minmax(0,1fr);grid-template-rows:var(--head-h) minmax(0,1fr) auto auto;
+  grid-template-areas:"head head" "rail main" "keys keys" "status status"}
+.console__head{grid-area:head}
+.console__main{grid-area:main}
+.console__keys{grid-area:keys}
+.console__head-spacer{flex:1 1 0;min-width:0}
+
+/* Instruments: the four large tabs of the top bar. Each one carries its section colour. */
+.instnav{display:flex;align-items:stretch;gap:2px;flex:none;height:40px;padding:3px;border-radius:10px;
+  background:var(--chrome-box);border:1px solid var(--line);box-shadow:inset 0 1px 3px #0006}
+.instnav__link{--accent:var(--led);display:inline-flex;align-items:center;gap:8px;flex:none;padding:0 14px 0 11px;position:relative;
+  font:800 12px/1 var(--font);letter-spacing:.11em;color:var(--on-chassis-soft);text-decoration:none;white-space:nowrap;
+  border:1px solid transparent;border-radius:7px;transition:background .14s var(--ease),color .14s,border-color .14s}
+.instnav__link[data-section="piano"]{--accent:var(--amber)}
+.instnav__link[data-section="synth"]{--accent:var(--cyan)}
+.instnav__link[data-section="organ"]{--accent:#ff7d5c}
+.instnav__link-icon{display:grid;place-items:center;opacity:.8}
+.instnav__link:hover{color:var(--on-chassis);background:var(--nav-hover)}
+.instnav__link.is-active{color:#fff;background:linear-gradient(180deg,var(--rubber-hi),var(--rubber));border-color:var(--rubber-edge);
+  box-shadow:inset 0 1px 0 #ffffff14,0 2px 6px #0005}
+.instnav__link.is-active .instnav__link-icon{color:var(--accent);opacity:1;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--accent) 60%,transparent))}
+.instnav__link.is-active::after{content:"";position:absolute;left:10px;right:10px;bottom:3px;height:2px;border-radius:1px;
+  background:var(--accent);box-shadow:0 0 6px color-mix(in srgb,var(--accent) 70%,transparent)}
+.instnav__link:focus-visible,.rail__link:focus-visible,.statusbar__toggle:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+
+/* Tools rail: icon over a readable label; SETTINGS sits apart at the bottom. */
+.rail{grid-area:rail;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:0;overflow:auto;
+  padding:clamp(8px,calc(var(--dh) * 1),14px) 6px 8px;background:linear-gradient(90deg,#0000002e,#00000012);
+  border-right:1px solid #0000004d;box-shadow:inset -1px 0 0 #ffffff0f}
+.rail__group{display:flex;flex-direction:column;gap:4px}
+.rail__group--system{padding-top:8px;border-top:1px solid #ffffff1f}
+.rail__link{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:54px;padding:6px 2px;
+  font:800 9.5px/1.05 var(--font);letter-spacing:.08em;text-align:center;color:var(--on-chassis-soft);text-decoration:none;
+  border:1px solid transparent;border-radius:8px;transition:background .14s var(--ease),color .14s,border-color .14s}
+.rail__link-icon{display:grid;place-items:center;opacity:.82}
+.rail__link-text{max-width:100%;overflow-wrap:anywhere}
+.rail__link:hover{color:var(--on-chassis);background:var(--nav-hover)}
+.rail__link.is-active{color:#fff;background:linear-gradient(180deg,var(--rubber-hi),var(--rubber));border-color:var(--rubber-edge);
+  box-shadow:inset 0 1px 0 #ffffff14,0 2px 6px #0005}
+.rail__link.is-active .rail__link-icon{color:var(--led);opacity:1}
+
+/* Status bar: one quiet OLED strip; amber / red only when something needs attention. */
+.statusbar{grid-area:status;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;height:var(--statusbar-h);
+  padding:0 clamp(8px,calc(var(--dw) * 1),16px);font:600 10.5px/1 var(--display);color:var(--oled-dim,var(--muted));white-space:nowrap;
+  background:var(--oled-bg);border-top:1px solid #000;box-shadow:inset 0 1px 0 #ffffff0d}
+.statusbar__group{display:flex;align-items:center;gap:0;min-width:0;overflow:hidden}
+.statusbar__group--end{flex:none;gap:4px}
+.statusbar__item{display:inline-flex;align-items:center;gap:5px;padding:0 10px;height:14px;flex:none}
+.statusbar__item+.statusbar__item{border-left:1px solid #ffffff1a}
+.statusbar__item:first-child{padding-left:0}
+.statusbar__key{color:var(--muted);letter-spacing:.08em;font-weight:700}
+.statusbar__item b{color:var(--oled);font-weight:700}
+.statusbar__item .led{width:6px;height:6px}
+.statusbar__item.is-ok b,.statusbar__item.is-ok{color:var(--green)}
+.statusbar__item.is-warn,.statusbar__item.is-warn b{color:var(--amber)}
+.statusbar__item.is-bad,.statusbar__item.is-bad b{color:#ff5a4e;font-weight:800}
+.statusbar__bar{width:34px;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
+.statusbar__bar>span{display:block;height:100%;background:currentColor;opacity:.75}
+.statusbar__toggle{display:inline-flex;align-items:center;gap:6px;height:18px;padding:0 9px;cursor:pointer;
+  font:700 10px/1 var(--display);letter-spacing:.06em;color:var(--muted);background:transparent;border:1px solid #ffffff1f;border-radius:4px}
+.statusbar__toggle .led{width:6px;height:6px}
+.statusbar__toggle:hover{color:var(--text);border-color:#ffffff40}
+.statusbar__toggle.is-active{color:var(--text);border-color:#ffffff40;background:#ffffff0d}
+.statusbar--critical{justify-content:flex-start}
+.toasts{bottom:calc(var(--statusbar-h) + 12px)}
+@container console (max-width:1100px){
+  .instnav__link{padding:0 10px 0 8px;letter-spacing:.07em;gap:6px}
+  .statusbar__bar{display:none}
+  .statusbar__item{padding:0 7px}
+}
+@container console (max-width:980px){
+  .instnav__link-icon{display:none}
+  .instnav__link{padding:0 9px}
+}
+@container console (max-height:660px){
+  .statusbar{height:22px}
+  .rail__link{min-height:46px;gap:3px}
+}
+
+/* Universal module header volume (views/shared/HeadVolume.tsx): label · knob · 0–100 readout in one row. */
+.head-vol{display:flex;align-items:center;padding-left:9px;margin-left:2px;border-left:1px solid #ffffff1c}
+.head-vol .knob.knob--sm{display:grid;grid-template-columns:auto auto auto;grid-template-areas:"label svg value";align-items:center;column-gap:6px;min-width:0}
+.head-vol .knob.knob--sm .knob__svg{grid-area:svg;width:32px;height:32px}
+.head-vol .knob__label{grid-area:label;font:800 9.5px/1 var(--font);letter-spacing:.12em;color:var(--label);margin:0}
+.head-vol .knob__value{grid-area:value;min-width:36px;margin:0;text-align:center}
+
+/* v41 adaptive densities (store/density.ts → <html data-density>): same layout, tuned sizes. */
+:root[data-density="compact"]{--head-h:46px;--rail-w:60px}
+:root[data-density="compact"] .instnav{height:36px}
+:root[data-density="compact"] .head-panic,:root[data-density="compact"] .head-alert{height:36px}
+:root[data-density="compact"] .rail__link{min-height:48px;font-size:9px}
+:root[data-density="compact"] .statusbar{height:22px;font-size:10px}
+:root[data-density="expanded"]{--head-h:60px;--rail-w:80px}
+:root[data-density="expanded"] .instnav{height:46px}
+:root[data-density="expanded"] .instnav__link{font-size:13px;padding:0 18px 0 14px;gap:10px}
+:root[data-density="expanded"] .instnav__link .nav-icon{width:22px;height:22px}
+:root[data-density="expanded"] .rail__link{min-height:66px;font-size:10.5px;gap:6px}
+:root[data-density="expanded"] .rail__link .nav-icon{width:24px;height:24px}
+:root[data-density="expanded"] .statusbar{height:28px;font-size:11.5px}
+:root[data-density="expanded"] .statusbar__toggle{height:20px;font-size:10.5px}
+:root[data-density="expanded"] .head-vol .knob.knob--sm .knob__svg{width:36px;height:36px}

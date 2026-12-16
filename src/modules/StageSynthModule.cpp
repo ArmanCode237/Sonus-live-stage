@@ -333,7 +333,8 @@ inline float attackCoef(float sec, float sr) {
 }
 
 void SingleSynthLayer::releaseAll() {
-    if (cfg.synthesisType == 6 && mt32) mt32->allNotesOff();
+    if (cfg.synthesisType == 6 && cfg.d50Native) { if (d50) d50->allNotesOff(); }
+    else if (cfg.synthesisType == 6 && mt32) mt32->allNotesOff();
     heldKeys.clear();
     for (auto& v : voices) {
         if (!v.active) continue;
@@ -351,6 +352,17 @@ void SingleSynthLayer::releaseVoice(SynthPolyVoice& v) {
 }
 
 void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
+    if (cfg.synthesisType == 6 && cfg.d50Native) {  // v45 D-50: the engine owns its voices
+        if (d50) {
+            // A patch loaded since the last render is applied first: otherwise the engine is
+            // still unconfigured (the note is dropped) or plays the previous patch.
+            d50->setPatch(cfg.d50Patch, cfg.d50Serial, cfg.d50Revision);
+            d50->noteOn(std::clamp(playedKey + cfg.octave * 12 + cfg.semitones, 0, 127), velocity);
+            voices[0].active = true; voices[0].keyHeld = true; voices[0].rawKey = rawKey; voices[0].playedKey = playedKey;
+            heldKeys.push_back({rawKey, playedKey, velocity});
+        }
+        return;
+    }
     if (cfg.synthesisType == 6) {                    // MT-32: the emulation owns its voices
         if (mt32) {
             mt32->noteOn(std::clamp(playedKey + cfg.octave * 12 + cfg.semitones, 0, 127), velocity);
@@ -565,6 +577,16 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
 }
 
 void SingleSynthLayer::noteOff(int rawKey, bool pedalDown) {
+    if (cfg.synthesisType == 6 && cfg.d50Native) {
+        if (d50) {
+            for (auto it = heldKeys.begin(); it != heldKeys.end();) {
+                if ((*it)[0] == rawKey) { d50->noteOff(std::clamp((*it)[1] + cfg.octave * 12 + cfg.semitones, 0, 127)); it = heldKeys.erase(it); }
+                else ++it;
+            }
+        }
+        (void)pedalDown;                             // the engine holds the notes itself (setSustain)
+        return;
+    }
     if (cfg.synthesisType == 6) {
         if (mt32) {
             for (auto it = heldKeys.begin(); it != heldKeys.end();) {
@@ -585,6 +607,7 @@ void SingleSynthLayer::noteOff(int rawKey, bool pedalDown) {
 }
 
 void SingleSynthLayer::setSustain(bool down) {
+    if (cfg.synthesisType == 6 && cfg.d50Native) { if (d50) d50->sustain(down); return; }
     if (cfg.synthesisType == 6) { if (mt32) mt32->sustain(down); return; }
     if (!down) {
         for (auto& v : voices) {
@@ -744,6 +767,27 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                                    SynthLFO* lfos, const SynthEnvelope* /*envs*/) {
     const SynthLayerConfig& cfg = runCfg;   // v32.3: knob values + global modulation
     if ((!cfg.enabled && !renderWhileDisabled) || cfg.volume <= 0.001f) return;
+    if (cfg.synthesisType == 6 && cfg.d50Native) {
+        // ---- v45 D-50 (PicoFaceD5): the whole patch, Upper + Lower, chorus and reverb.
+        auto* d = d50;
+        if (!d || dx7Buffer.size() < numFrames || mt32BufferR.size() < numFrames) {
+            for (auto& v : voices) v.active = false;
+            return;
+        }
+        d->setPatch(cfg.d50Patch, cfg.d50Serial, cfg.d50Revision);
+        d->setBend(performancePitchBend, performanceTuneSemis + cfg.detuneCents * .01f);   // v47: the patch's bender range
+        d->setModWheel(std::clamp(performanceModWheel, 0.f, 1.f));
+        d->setAftertouch(performanceAftertouch);
+        std::fill(dx7Buffer.begin(), dx7Buffer.begin() + numFrames, 0.f);
+        std::fill(mt32BufferR.begin(), mt32BufferR.begin() + numFrames, 0.f);
+        d->render(dx7Buffer.data(), mt32BufferR.data(), numFrames);
+        const float pan = std::clamp(cfg.pan, -1.f, 1.f);
+        const float gain = cfg.volume * 0.9f;
+        const float gl = gain * std::min(1.f, 1.f - pan), gr = gain * std::min(1.f, 1.f + pan);
+        for (unsigned int n = 0; n < numFrames; ++n) { mixL[n] += dx7Buffer[n] * gl; mixR[n] += mt32BufferR[n] * gr; }
+        voices[0].active = d->active();               // one slot stands for the whole patch
+        return;
+    }
     if (cfg.synthesisType == 6) {
         // ---- MT-32 (libmt32emu): Part 1 of this layer's own emulated MT-32.
         auto* m = mt32;
@@ -1763,6 +1807,9 @@ void StageSynthModule::init(float sr) {
             wtCopyLive_[l].store(nullptr, std::memory_order_release);
             if (wtCopyOwner_[l]) wtCopyRetired_.push_back({std::move(wtCopyOwner_[l]), audioEpoch_.now()});
             wtCopyOwner_[l].reset();
+            d50Live_[l].store(nullptr, std::memory_order_release);
+            if (d50Owner_[l]) d50Retired_.push_back({std::move(d50Owner_[l]), audioEpoch_.now()});
+            d50Owner_[l].reset();
         }
     }
     Dx7LayerEngine::initTables(sr_);
@@ -2225,6 +2272,7 @@ void StageSynthModule::render(float* outInterleavedStereo, unsigned int numFrame
     for (size_t l = 0; l < layers.size(); ++l) {
         Mt32LayerEngine* m = mt32Live_[l].load(std::memory_order_acquire);
         if (layers[l].mt32 != m) { layers[l].mt32 = m; layers[l].mt32AppliedRevision = ~0u; }
+        layers[l].d50 = d50Live_[l].load(std::memory_order_acquire);
         float* pool = wtCopyLive_[l].load(std::memory_order_acquire);
         if (layers[l].wtCopyPool != pool) {
             // Another pool (or none): the voices rebuild their cycles from scratch.
@@ -2470,7 +2518,7 @@ void StageSynthModule::maintainEngines() {
     for (size_t l = 0; l < layers.size(); ++l) {
         const auto& c = layers[l].cfg;
         // Kept while the layer still sounds after being switched off (its 10 ms fade).
-        const bool want = c.synthesisType == 6 && (c.enabled || layers[l].voices[0].active);
+        const bool want = c.synthesisType == 6 && !c.d50Native && (c.enabled || layers[l].voices[0].active);
         auto& owner = mt32Owner_[l];
         if (want && (!owner || mt32Rate_[l] != sr_)) {
             if (owner) {
@@ -2483,6 +2531,25 @@ void StageSynthModule::maintainEngines() {
         } else if (!want && owner) {
             mt32Live_[l].store(nullptr, std::memory_order_release);
             mt32Retired_.push_back({std::move(owner), audioEpoch_.now()});
+            owner.reset();
+        }
+    }
+    // v45: native D-50 engines, same scheme (they need no ROM: synth partials always sound).
+    for (size_t l = 0; l < layers.size(); ++l) {
+        const auto& c = layers[l].cfg;
+        const bool want = c.synthesisType == 6 && c.d50Native && (c.enabled || layers[l].voices[0].active);
+        auto& owner = d50Owner_[l];
+        if (want && (!owner || d50Rate_[l] != sr_)) {
+            if (owner) {
+                d50Live_[l].store(nullptr, std::memory_order_release);
+                d50Retired_.push_back({std::move(owner), audioEpoch_.now()});
+            }
+            owner = D50LayerEngine::create(sr_);
+            d50Rate_[l] = sr_;
+            d50Live_[l].store(owner.get(), std::memory_order_release);
+        } else if (!want && owner) {
+            d50Live_[l].store(nullptr, std::memory_order_release);
+            d50Retired_.push_back({std::move(owner), audioEpoch_.now()});
             owner.reset();
         }
     }
@@ -2512,6 +2579,9 @@ void StageSynthModule::maintainEngines() {
     mt32Retired_.erase(std::remove_if(mt32Retired_.begin(), mt32Retired_.end(),
                                       [now](const auto& r) { return now >= r.second + 2; }),
                        mt32Retired_.end());
+    d50Retired_.erase(std::remove_if(d50Retired_.begin(), d50Retired_.end(),
+                                     [now](const auto& r) { return now >= r.second + 2; }),
+                      d50Retired_.end());
     wtCopyRetired_.erase(std::remove_if(wtCopyRetired_.begin(), wtCopyRetired_.end(),
                                         [now](const auto& r) { return now >= r.second + 2; }),
                          wtCopyRetired_.end());
@@ -2529,6 +2599,13 @@ int StageSynthModule::mt32EngineCount() const {
     int n = 0;
     for (const auto& o : mt32Owner_) n += o ? 1 : 0;
     return n + int(mt32Retired_.size());
+}
+
+int StageSynthModule::d50EngineCount() const {
+    std::lock_guard<std::mutex> lock(mt32Mutex_);
+    int n = 0;
+    for (const auto& o : d50Owner_) n += o ? 1 : 0;
+    return n + int(d50Retired_.size());
 }
 
 std::vector<ModConnectionSpec> StageSynthModule::getModMatrix() const {

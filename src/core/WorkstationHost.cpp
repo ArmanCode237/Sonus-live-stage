@@ -276,7 +276,19 @@ void WorkstationHost::registerAllParameters() {
                 registry_.registerParam(fx+"predelay",0.f,250.f,[this,l,e](float v){multiSynth_.layers[l].cfg.insertFx[e].preDelayMs=v;});
             }
         }
-        registry_.registerParam(p+"synthType",0.f,float(SYNTH_SYNTHESIS_TYPE_COUNT-1),[this,l](float v){auto& c=multiSynth_.layers[l].cfg;c.synthesisType=std::clamp(int(std::lround(v)),0,SYNTH_SYNTHESIS_TYPE_COUNT-1);synthMigrateLegacyEngine(c);});
+        registry_.registerParam(p+"synthType",0.f,float(SYNTH_SYNTHESIS_TYPE_COUNT-1),[this,l](float v){
+            auto& c=multiSynth_.layers[l].cfg;
+            const int was=c.synthesisType, next=std::clamp(int(std::lround(v)),0,SYNTH_SYNTHESIS_TYPE_COUNT-1);
+            // v47: engine 6 is the D-50. Switching a layer to it from another engine starts a native
+            // D-50 INIT patch (the patch is written before the type, so the audio thread never sees a
+            // D-50 layer without its patch). Layers already on engine 6 (old MT-32 timbres) keep theirs.
+            if(next==6&&was!=6&&!c.d50Native){
+                SonusDSP::PatchChangeGuard hold(multiSynth_);
+                c.d50Patch=SonusDSP::d50InitPatch();
+                c.d50Serial=SonusDSP::nextD50Revision(); c.d50Revision=c.d50Serial;
+                c.d50Native=true;
+            }
+            c.synthesisType=next;synthMigrateLegacyEngine(c);});
         // v38 voice: OSC B/C, mixer, FILTER 2, waveshaper, envelope shapes (SynthV38Fields.h).
         for(const auto& d:synthV38Fields())
             registry_.registerParam(p+d.key,d.min,d.max,[this,l,&d](float v){synthV38Set(multiSynth_.layers[l].cfg,d,v);});
@@ -494,7 +506,7 @@ json WorkstationHost::getSynthLayersJson() const {
         const auto& c = multiSynth_.layers[i].cfg;
         arr.push_back({
             {"synthesisType",c.synthesisType},{"fmIndex",c.fmIndex},{"fmRatio",c.fmRatio},{"wavetableMorph",c.wavetableMorph},
-            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"dx7Name",dx7VoiceName(c.dx7Voice)},{"mt32Program",c.mt32Program},{"mt32Timbre",c.synthesisType==6&&c.mt32Custom?mt32TimbreToHex(c.mt32Timbre):std::string()},{"mt32Name",c.mt32Custom?mt32TimbreName(c.mt32Timbre):std::string()},
+            {"dx7Voice",c.synthesisType==5?dx7ToHex(c.dx7Voice):std::string()},{"dx7Name",dx7VoiceName(c.dx7Voice)},{"mt32Program",c.mt32Program},{"mt32Timbre",c.synthesisType==6&&c.mt32Custom?mt32TimbreToHex(c.mt32Timbre):std::string()},{"mt32Name",c.mt32Custom?mt32TimbreName(c.mt32Timbre):std::string()},{"d50Patch",c.synthesisType==6&&c.d50Native?d50PatchToHex(c.d50Patch):std::string()},{"d50Name",c.d50Native?d50PatchName(c.d50Patch):std::string()},
             {"voiceMode",c.voiceMode},{"portamento",c.portamento},{"portamentoEnabled",c.portamentoEnabled},{"glideMode",c.glideMode},{"slide",c.slide},
             {"keyLow",c.keyLow},{"keyHigh",c.keyHigh},{"keyTranspose",c.keyTranspose},
             {"seqEnabled",c.seqEnabled},{"seqBpm",c.seqBpm},{"seqSteps",c.seqSteps},
@@ -608,6 +620,12 @@ void WorkstationHost::applySynthLayerJson(size_t i, const json& lp) {
         const std::string th=lp.value("mt32Timbre",std::string());
         c.mt32Custom=!th.empty()&&mt32TimbreFromHex(th,c.mt32Timbre);
         c.mt32Revision=nextMt32Revision();
+    }
+    // v45: a native D-50 patch (empty / missing: the layer plays MT-32 timbres).
+    if(lp.contains("d50Patch")||lp.contains("mt32Timbre")||lp.contains("synthesisType")){
+        const std::string dh=lp.value("d50Patch",std::string());
+        c.d50Native=!dh.empty()&&d50PatchFromHex(dh,c.d50Patch);
+        if(c.d50Native){c.d50Serial=nextD50Revision();c.d50Revision=c.d50Serial;}
     }
     c.fmIndex=std::clamp(lp.value("fmIndex",c.fmIndex),0.f,20.f);c.fmRatio=std::clamp(lp.value("fmRatio",c.fmRatio),.1f,24.f);
     c.wavetableMorph=std::clamp(lp.value("wavetableMorph",c.wavetableMorph),0.f,1.f);

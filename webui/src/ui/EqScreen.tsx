@@ -41,7 +41,7 @@ export function EqScreen({ model, title = 'EQ', range = 18, className = '' }: {
 
       // grid
       ctx.lineWidth = 1; ctx.strokeStyle = grid; ctx.fillStyle = dim;
-      ctx.font = '600 8px ui-monospace, Consolas, monospace'; ctx.textBaseline = 'alphabetic';
+      ctx.font = '600 8px "JetBrains Mono", monospace'; ctx.textBaseline = 'alphabetic';
       for (const hz of GRID_HZ) {
         const gx = Math.round(x(hz)) + .5;
         ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, h - padB); ctx.stroke();
@@ -85,8 +85,8 @@ export function EqScreen({ model, title = 'EQ', range = 18, className = '' }: {
         ctx.beginPath(); ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
         ctx.fillStyle = '#000'; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = handle; ctx.stroke();
         ctx.fillStyle = handle; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = '800 8px ui-monospace, Consolas, monospace'; ctx.fillText(String(i + 1), bx, by + .5);
-        ctx.textBaseline = 'alphabetic'; ctx.font = '600 8px ui-monospace, Consolas, monospace';
+        ctx.font = '800 8px "JetBrains Mono", monospace'; ctx.fillText(String(i + 1), bx, by + .5);
+        ctx.textBaseline = 'alphabetic'; ctx.font = '600 8px "JetBrains Mono", monospace';
       });
     };
     draw();

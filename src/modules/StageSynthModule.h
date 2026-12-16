@@ -255,6 +255,9 @@ class SingleSynthLayer {
 public:
     SynthLayerConfig cfg;
     float performancePitchBendSemis = 0.f;
+    float performancePitchBend = 0.f;          // v47: raw bender -1..1 (the D-50 scales it by its patch's range)
+    float performanceTuneSemis = 0.f;          // v47: module tune alone, in semitones
+    float performanceAftertouch = 0.f;         // v47: channel pressure 0..1 (the D-50's aftertouch)
     float performanceModWheel = 0.f;
     float performanceWheelGlobalCutoff = 0.f;
     float performanceWheelGlobalAmpDb = 0.f;
@@ -285,6 +288,8 @@ public:
     // v39: owned by StageSynthModule, which creates it only while the layer is LA · MT-32
     // and switched on (maintainEngines). Audio thread: refreshed at the start of every block.
     Mt32LayerEngine* mt32 = nullptr;
+    // v45: native D-50 engine (LA · MT-32 layer with d50Native), same ownership scheme.
+    D50LayerEngine* d50 = nullptr;
     // v39: per-copy wavetable cycles for FRAMES spread (null = per-copy read-out instead).
     float* wtCopyPool = nullptr;
     static constexpr size_t WT_COPY_POOL_FLOATS =
@@ -384,6 +389,8 @@ public:
     void maintainEngines();
     /** v39: emulators currently alive (tests, diagnostics). */
     int mt32EngineCount() const;
+    /** v45: native D-50 engines currently alive (tests, diagnostics). */
+    int d50EngineCount() const;
     /** v39: layers holding a per-copy wavetable pool (FRAMES spread), retired ones included. */
     int wtCopyPoolCount() const;
     std::vector<ModConnectionSpec> getModMatrix() const;
@@ -415,6 +422,11 @@ public:
     std::array<std::shared_ptr<Mt32LayerEngine>, SYNTH_LAYER_COUNT> mt32Owner_{};
     std::array<float, SYNTH_LAYER_COUNT> mt32Rate_{};
     std::vector<std::pair<std::shared_ptr<Mt32LayerEngine>, uint64_t>> mt32Retired_;
+    // v45: one D-50 engine per layer, only while that layer plays a native D-50 patch.
+    std::array<std::atomic<D50LayerEngine*>, SYNTH_LAYER_COUNT> d50Live_{};
+    std::array<std::shared_ptr<D50LayerEngine>, SYNTH_LAYER_COUNT> d50Owner_{};
+    std::array<float, SYNTH_LAYER_COUNT> d50Rate_{};
+    std::vector<std::pair<std::shared_ptr<D50LayerEngine>, uint64_t>> d50Retired_;
     // v39: per-copy wavetable cycle pools (FRAMES spread), same ownership scheme.
     std::array<std::atomic<float*>, SYNTH_LAYER_COUNT> wtCopyLive_{};
     std::array<std::shared_ptr<std::vector<float>>, SYNTH_LAYER_COUNT> wtCopyOwner_{};

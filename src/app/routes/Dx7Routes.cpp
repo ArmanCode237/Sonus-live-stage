@@ -9,16 +9,26 @@
 //   POST /api/synth/mt32/load  {layer, program}     -> MT-32 timbre on a synth layer
 //   POST /api/synth/mt32/edit  {layer, set|hex|init|revert} -> v38 edited MT-32 timbre
 //   GET  /api/synth/d50/banks                       -> D-50 patch banks found under roms/
-//   POST /api/synth/d50/load   {bank, patch}        -> D-50 patch translated to LA32 layers
+//   POST /api/synth/d50/load   {bank, patch}        -> v47 D-50 patch, always native (PicoFaceD5) on layer A
+//   POST /api/synth/d50/init                        -> v47 INIT patch (new D-50 sound from scratch) on layer A
+//   POST /api/synth/d50/save   {layer, cartridge, slot, name} -> v47 the layer's patch into a user cartridge
+//   POST /api/synth/d50/install {name, hex}         -> v47 a D-50 bank (.syx) as a new user cartridge
+//                                                      (default, v45: PicoFaceD5 on layer 1) or "mt32" (v38:
+//                                                      translated to editable MT-32 timbres, one layer per tone)
+//   GET  /api/synth/d50/status                      -> D-50 wave ROM status (PCM partials)
+//   POST /api/synth/d50/edit   {layer, set|hex}     -> v45 live edit of a layer's native D-50 patch bytes
 //   GET  /api/synth/mod                             -> modulation matrix, sources, targets
 //   POST /api/synth/mod        {connections:[...]}  -> replace the modulation matrix
 #include "app/StageApp.h"
 #include "app/UserDataPaths.h"
 #include "dsp/Dx7Engine.h"
 #include "dsp/Mt32Engine.h"
+#include "dsp/D50Engine.h"
 #include "app/D50Import.h"
 #include "modules/SynthModMatrix.h"
 #include <algorithm>
+#include <map>
+#include <set>
 #include <fstream>
 #include <iterator>
 
@@ -87,44 +97,158 @@ bool readD50(const fs::path& file, std::vector<D50::Patch>& patches, std::string
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return D50::parseBank(bytes, patches, error);
 }
+// v47 user cartridges: <user data>/roms/d50/<cartridge>/<cartridge>.syx (one folder = one cartridge,
+// as the user keeps them). The project's roms/ are only read, never written.
+fs::path d50UserDir() { return stageUserDataDir() / "roms" / "d50"; }
+std::string cleanCartridgeName(std::string name) {
+    if (name.size() > 4 && (name.substr(name.size() - 4) == ".syx" || name.substr(name.size() - 4) == ".SYX")) name.resize(name.size() - 4);
+    name.erase(std::remove_if(name.begin(), name.end(), [](char c) {
+        return !(std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '_' || c == '-');
+    }), name.end());
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+    if (name.size() > 40) name.resize(40);
+    return name;
+}
+/** Cartridge name: the folder that holds the dump (each folder is a cartridge), or the file
+ *  name when it sits directly in a generic folder. */
+std::string cartridgeName(const fs::path& file) {
+    std::string folder = file.parent_path().filename().string();
+    std::string upper = folder;
+    std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+    std::string stem = file.stem().string();
+    while (!stem.empty() && stem.back() == ' ') stem.pop_back();
+    return (upper == "PATCHES" || upper == "ROMS" || upper == "D50" || upper == "MT32" || folder.empty()) ? stem : folder;
+}
+bool writeFile(const fs::path& file, const std::vector<uint8_t>& bytes) {
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    return bool(out);
+}
 } // namespace
 
 void StageApp::registerDx7Routes() {
     svr.Get("/api/synth/d50/banks", [](const httplib::Request&, httplib::Response& res) {
-        json banks = json::array();
+        // v47: one entry per cartridge. Dumps are listed project first, then user; the same bank
+        // found twice (e.g. a copy under roms/mt32) is listed once.
+        std::vector<std::pair<std::string, fs::path>> files;
+        std::map<std::string, fs::path> roots;
         for (const auto& [key, root] : d50Roots()) {
+            roots[key] = root;
             std::error_code ec;
             if (!fs::is_directory(root, ec)) continue;
+            std::vector<fs::path> found;
             for (fs::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {
-                if (ec || !it->is_regular_file() || it->path().extension() != ".syx") continue;
-                std::vector<D50::Patch> patches; std::string error;
-                if (!readD50(it->path(), patches, error) || patches.empty()) continue;
-                json list = json::array();
-                for (size_t i = 0; i < patches.size(); ++i)
-                    list.push_back({{"n", i + 1}, {"name", D50::patchName(patches[i])}, {"upper", D50::upperToneName(patches[i])},
-                                    {"lower", D50::lowerToneName(patches[i])}, {"mode", D50::keyModeName(patches[i])}});
-                const auto rel = fs::relative(it->path(), root, ec).generic_string();
-                banks.push_back({{"id", key + "/" + rel}, {"name", it->path().parent_path().filename().string() + " · " + it->path().stem().string()},
-                                 {"patches", list}});
+                if (ec) break;
+                std::string ext = it->path().extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                if (it->is_regular_file() && ext == ".syx") found.push_back(it->path());
             }
+            std::sort(found.begin(), found.end());
+            for (auto& f : found) files.emplace_back(key, f);
         }
-        res.set_content(json({{"ok", true}, {"banks", banks}}).dump(), "application/json");
+        json banks = json::array();
+        std::set<std::string> seen;
+        for (const auto& [key, file] : files) {
+            std::vector<D50::Patch> patches; std::string error;
+            if (!readD50(file, patches, error) || patches.empty()) continue;
+            std::string content;
+            for (const auto& p : patches) content.append(reinterpret_cast<const char*>(p.data()), p.size());
+            if (!seen.insert(content).second) continue;
+            json list = json::array();
+            for (size_t i = 0; i < patches.size(); ++i) {
+                SonusDSP::D50PatchBytes bytes{};
+                std::copy(patches[i].begin(), patches[i].end(), bytes.begin());
+                // v45: which partials need the D-50 wave ROM (bits U1 U2 L1 L2)
+                list.push_back({{"n", i + 1}, {"name", D50::patchName(patches[i])}, {"upper", D50::upperToneName(patches[i])},
+                                {"lower", D50::lowerToneName(patches[i])}, {"mode", D50::keyModeName(patches[i])},
+                                {"pcm", SonusDSP::d50PcmPartials(bytes)}, {"partials", SonusDSP::d50ActivePartials(bytes)}});
+            }
+            std::error_code ec;
+            const auto rel = fs::relative(file, roots[key], ec).generic_string();
+            std::error_code ec2;
+            const bool writable = key == "user" && fs::equivalent(file.parent_path().parent_path(), d50UserDir(), ec2);
+            banks.push_back({{"id", key + "/" + rel}, {"name", cartridgeName(file)}, {"source", key}, {"writable", writable},
+                             {"patches", list}});
+        }
+        const auto st = SonusDSP::D50Pcm::status();
+        res.set_content(json({{"ok", true}, {"banks", banks}, {"pcmLoaded", st.loaded}, {"pcmMessage", st.message},
+                              {"userFolder", d50UserDir().string()}}).dump(), "application/json");
     });
 
-    svr.Post("/api/synth/d50/load", [this](const httplib::Request& req, httplib::Response& res) {
+    svr.Get("/api/synth/d50/status", [](const httplib::Request&, httplib::Response& res) {
+        const auto st = SonusDSP::D50Pcm::status();
+        res.set_content(json({{"ok", true}, {"pcmLoaded", st.loaded}, {"message", st.message}, {"folders", st.folders}}).dump(), "application/json");
+    });
+
+    // v45: live edit of a native D-50 patch. Body: { "layer": 0-3, "set": { "<offset 0-447>": value },
+    // "hex": "<896 hex>" }. What sounds goes on (Patch::reconfigure), as a SysEx edit on the D-50.
+    svr.Post("/api/synth/d50/edit", [this](const httplib::Request& req, httplib::Response& res) {
         const auto body = json::parse(req.body, nullptr, false);
-        const std::string bank = body.is_object() ? body.value("bank", std::string()) : std::string();
-        const int number = body.is_object() ? body.value("patch", 0) : 0;
-        fs::path file; std::vector<D50::Patch> patches; std::string error;
-        if (!resolveD50(bank, file) || !readD50(file, patches, error) || number < 1 || number > int(patches.size())) {
-            res.status = 400;
-            res.set_content(json({{"ok", false}, {"error", error.empty() ? "Banco o patch del D-50 no valido" : error}}).dump(), "application/json");
-            return;
+        const int layer = body.is_object() ? body.value("layer", -1) : -1;
+        if (layer < 0 || layer >= SYNTH_LAYER_COUNT) {
+            res.status = 400; res.set_content(R"json({"ok":false,"error":"Se requiere layer (0-3)"})json", "application/json"); return;
         }
-        const auto& patch = patches[size_t(number - 1)];
+        SonusDSP::D50PatchBytes bytes{};
         {
             std::lock_guard<std::mutex> lock(dataMutex);
-            if (!restoreModulePatch(1, D50::toSynthParams(patch))) {
+            const auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            if (!cfg.d50Native) {
+                res.status = 409; res.set_content(R"json({"ok":false,"error":"La capa no tiene un patch D-50"})json", "application/json"); return;
+            }
+            bytes = cfg.d50Patch;
+        }
+        if (body.contains("hex") && body["hex"].is_string() && !SonusDSP::d50PatchFromHex(body["hex"].get<std::string>(), bytes)) {
+            res.status = 400; res.set_content(R"json({"ok":false,"error":"Patch D-50 (hex) no valido"})json", "application/json"); return;
+        }
+        if (body.contains("set") && body["set"].is_object())
+            for (const auto& [key, value] : body["set"].items()) {
+                const int off = std::atoi(key.c_str());
+                if (off < 0 || off >= SonusDSP::D50_PATCH_BYTES || !value.is_number()) continue;
+                bytes[size_t(off)] = uint8_t(std::clamp(int(std::lround(value.get<double>())), 0, 127));
+            }
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            SonusDSP::PatchChangeGuard hold(engine.multiSynth_);
+            auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            cfg.d50Patch = bytes;
+            cfg.d50Revision = SonusDSP::nextD50Revision();
+            moduleDirty[1].store(true);
+            paramRevCounter.fetch_add(1);
+        }
+        res.set_content(json({{"ok", true}, {"layer", layer}, {"hex", SonusDSP::d50PatchToHex(bytes)}, {"name", SonusDSP::d50PatchName(bytes)}}).dump(), "application/json");
+    });
+
+    // v47: one D-50 engine. A patch always loads natively (PicoFaceD5) on layer A; the v38
+    // translation into MT-32 timbres is gone (a "mode" field is ignored).
+    // v47: with "layer" (0-3) the patch goes into that layer only (the other layers stay):
+    // the D-50 is a layer engine. Without it, the whole synth becomes the patch (layer A).
+    auto loadD50Layer = [this](int layer, const D50::Patch& patch, httplib::Response& res) {
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            {
+                SonusDSP::PatchChangeGuard hold(engine.multiSynth_);
+                auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+                std::copy(patch.begin(), patch.end(), cfg.d50Patch.begin());
+                cfg.d50Serial = SonusDSP::nextD50Revision(); cfg.d50Revision = cfg.d50Serial;
+                cfg.d50Native = true;
+            }
+            const std::string prefix = "L" + std::to_string(layer + 1) + "_";
+            if (engine.multiSynth_.layers[size_t(layer)].cfg.synthesisType != 6) engine.applyParamById(prefix + "synthType", 6.f, false);
+            engine.applyParamById(prefix + "en", 1.f, false);
+            engine.applyParamById("synthEnabled", 1.f, false);
+            moduleDirty[1].store(true);
+            paramRevCounter.fetch_add(1);
+        }
+        res.set_content(json({{"ok", true}, {"name", D50::patchName(patch)}, {"mode", D50::keyModeName(patch)}, {"layer", layer},
+                              {"native", true}, {"pcmLoaded", SonusDSP::D50Pcm::status().loaded}}).dump(), "application/json");
+    };
+    auto loadD50 = [this](const D50::Patch& patch, httplib::Response& res) {
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            if (!restoreModulePatch(1, D50::toNativeParams(patch))) {
                 res.status = 500;
                 res.set_content(R"json({"ok":false,"error":"No se pudo aplicar el patch"})json", "application/json");
                 return;
@@ -134,7 +258,105 @@ void StageApp::registerDx7Routes() {
             selectedSoundRefs["synthPreset"] = json{{"name", D50::patchName(patch)}, {"kind", "D-50"}};
             paramRevCounter.fetch_add(1);
         }
-        res.set_content(json({{"ok", true}, {"name", D50::patchName(patch)}, {"mode", D50::keyModeName(patch)}}).dump(), "application/json");
+        res.set_content(json({{"ok", true}, {"name", D50::patchName(patch)}, {"mode", D50::keyModeName(patch)},
+                              {"native", true}, {"pcmLoaded", SonusDSP::D50Pcm::status().loaded}}).dump(), "application/json");
+    };
+
+    svr.Post("/api/synth/d50/load", [loadD50, loadD50Layer](const httplib::Request& req, httplib::Response& res) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const int layer = body.is_object() ? body.value("layer", -1) : -1;
+        const std::string bank = body.is_object() ? body.value("bank", std::string()) : std::string();
+        const int number = body.is_object() ? body.value("patch", 0) : 0;
+        fs::path file; std::vector<D50::Patch> patches; std::string error;
+        if (!resolveD50(bank, file) || !readD50(file, patches, error) || number < 1 || number > int(patches.size())) {
+            res.status = 400;
+            res.set_content(json({{"ok", false}, {"error", error.empty() ? "Banco o patch del D-50 no valido" : error}}).dump(), "application/json");
+            return;
+        }
+        if (layer >= 0 && layer < SYNTH_LAYER_COUNT) loadD50Layer(layer, patches[size_t(number - 1)], res);
+        else loadD50(patches[size_t(number - 1)], res);
+    });
+
+    svr.Post("/api/synth/d50/init", [loadD50, loadD50Layer](const httplib::Request& req, httplib::Response& res) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const int layer = body.is_object() ? body.value("layer", -1) : -1;
+        if (layer >= 0 && layer < SYNTH_LAYER_COUNT) loadD50Layer(layer, D50::initPatch(), res);
+        else loadD50(D50::initPatch(), res);
+    });
+
+    // v47: stores the layer's D-50 patch (as edited) in slot 1-64 of a user cartridge. A new
+    // cartridge starts as 64 INIT patches. The project's roms/ (the user's originals) are never written.
+    svr.Post("/api/synth/d50/save", [this](const httplib::Request& req, httplib::Response& res) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const int layer = body.is_object() ? body.value("layer", -1) : -1;
+        const int slot = body.is_object() ? body.value("slot", 0) : 0;
+        const std::string cartridge = cleanCartridgeName(body.is_object() ? body.value("cartridge", std::string()) : std::string());
+        const std::string name = body.is_object() ? body.value("name", std::string()) : std::string();
+        if (layer < 0 || layer >= SYNTH_LAYER_COUNT || slot < 1 || slot > 64 || cartridge.empty()) {
+            res.status = 400;
+            res.set_content(R"json({"ok":false,"error":"Se requieren layer (0-3), cartucho y posicion (1-64)"})json", "application/json");
+            return;
+        }
+        D50::Patch patch{};
+        {
+            std::lock_guard<std::mutex> lock(dataMutex);
+            const auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            if (!cfg.d50Native) {
+                res.status = 409; res.set_content(R"json({"ok":false,"error":"La capa no tiene un patch D-50"})json", "application/json"); return;
+            }
+            std::copy(cfg.d50Patch.begin(), cfg.d50Patch.end(), patch.begin());
+        }
+        if (!name.empty()) D50::setPatchName(patch, name);
+        const fs::path file = d50UserDir() / cartridge / (cartridge + ".syx");
+        std::vector<D50::Patch> patches; std::string error;
+        std::error_code ec;
+        if (fs::exists(file, ec) && !readD50(file, patches, error)) {
+            res.status = 409;
+            res.set_content(json({{"ok", false}, {"error", "El cartucho existente no se puede leer: " + error}}).dump(), "application/json");
+            return;
+        }
+        while (patches.size() < 64) patches.push_back(D50::initPatch());
+        patches[size_t(slot - 1)] = patch;
+        if (!writeFile(file, D50::writeBank(patches))) {
+            res.status = 500; res.set_content(R"json({"ok":false,"error":"No se pudo guardar el cartucho"})json", "application/json"); return;
+        }
+        if (!name.empty()) {                                      // the layer shows the new name too
+            std::lock_guard<std::mutex> lock(dataMutex);
+            SonusDSP::PatchChangeGuard hold(engine.multiSynth_);
+            auto& cfg = engine.multiSynth_.layers[size_t(layer)].cfg;
+            std::copy(patch.begin(), patch.end(), cfg.d50Patch.begin());
+            cfg.d50Revision = SonusDSP::nextD50Revision();
+            moduleDirty[1].store(true);
+            paramRevCounter.fetch_add(1);
+        }
+        std::error_code ec2;
+        res.set_content(json({{"ok", true}, {"bank", "user/" + fs::relative(file, stageUserDataDir() / "roms", ec2).generic_string()},
+                              {"slot", slot}, {"name", D50::patchName(patch)}}).dump(), "application/json");
+    });
+
+    // v47: installs a D-50 bank dump as a new user cartridge (its own folder). The file is kept
+    // byte for byte; an existing cartridge of the same name is not replaced.
+    svr.Post("/api/synth/d50/install", [](const httplib::Request& req, httplib::Response& res) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const std::string name = cleanCartridgeName(body.is_object() ? body.value("name", std::string()) : std::string());
+        const std::string hex = body.is_object() ? body.value("hex", std::string()) : std::string();
+        std::vector<uint8_t> bytes; std::vector<D50::Patch> patches; std::string error;
+        if (name.empty() || !hexToBytes(hex, bytes) || !D50::parseBank(bytes, patches, error) || patches.empty()) {
+            res.status = 400;
+            res.set_content(json({{"ok", false}, {"error", error.empty() ? "No es un banco .syx del D-50" : error}}).dump(), "application/json");
+            return;
+        }
+        const fs::path dir = d50UserDir() / name;
+        std::error_code ec;
+        if (fs::exists(dir, ec)) {
+            res.status = 409;
+            res.set_content(json({{"ok", false}, {"error", "Ya existe un cartucho llamado " + name}}).dump(), "application/json");
+            return;
+        }
+        if (!writeFile(dir / (name + ".syx"), bytes)) {
+            res.status = 500; res.set_content(R"json({"ok":false,"error":"No se pudo instalar el cartucho"})json", "application/json"); return;
+        }
+        res.set_content(json({{"ok", true}, {"name", name}, {"patches", patches.size()}}).dump(), "application/json");
     });
 
     svr.Get("/api/synth/dx7/banks", [](const httplib::Request&, httplib::Response& res) {
@@ -276,6 +498,7 @@ void StageApp::registerDx7Routes() {
             engine.multiSynth_.layers[size_t(layer)].cfg.mt32Program = program;
             engine.multiSynth_.layers[size_t(layer)].cfg.mt32Custom = false;      // ROM timbre
             engine.applyParamById(prefix + "synthType", 6.f, false);
+            engine.multiSynth_.layers[size_t(layer)].cfg.d50Native = false;       // v45: MT-32, not a D-50 patch (after the type: v47)
             engine.applyParamById(prefix + "en", 1.f, false);
             engine.applyParamById("synthEnabled", 1.f, false);
             moduleDirty[1].store(true);
@@ -329,6 +552,7 @@ void StageApp::registerDx7Routes() {
             if (!revert) cfg.mt32Timbre = timbre;
             cfg.mt32Revision = SonusDSP::nextMt32Revision();
             if (cfg.synthesisType != 6) engine.applyParamById("L" + std::to_string(layer + 1) + "_synthType", 6.f, false);
+            cfg.d50Native = false;                                                // v45: an MT-32 timbre again (after the type: v47)
             moduleDirty[1].store(true);
             paramRevCounter.fetch_add(1);
         }

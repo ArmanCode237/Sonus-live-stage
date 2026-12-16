@@ -1,32 +1,79 @@
 // v32.4 live-safety alerts: session recovery after an unexpected exit, samples missing
 // from the 8 programs (checked at startup), PANIC and the MIDI CLOCK follow switch.
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { api } from '../api/client';
 import { useEngine } from '../store/hooks';
 import { useMapAttrs } from '../store/mappings';
-import { runAction } from '../store/notify';
+import { notify, runAction } from '../store/notify';
+import { panic, usePanicPhase } from '../store/panic';
 import { Modal } from '../ui/Modal';
 import { Btn, Row } from '../ui/controls';
 
-/** Offered once after a crash / power loss: restore the autosaved edit buffer or discard it. */
+// v40: «later» hides the dialog for this session only; the file stays on disk, the header chip
+// (RecoveryChip) reopens it, and the engine offers it again on every start until it is
+// restored or explicitly discarded. Closing the dialog (× / Esc) never deletes anything.
+let recoveryLater = false;
+const recoveryListeners = new Set<() => void>();
+const setRecoveryLater = (later: boolean) => { recoveryLater = later; recoveryListeners.forEach(l => l()); };
+const useRecoveryLater = () => useSyncExternalStore(cb => { recoveryListeners.add(cb); return () => { recoveryListeners.delete(cb); }; }, () => recoveryLater);
+
+/** Offered after a crash / power loss: restore the autosaved edit buffer, discard it, or decide later. */
 export function SessionRecovery() {
   const info = useEngine(s => s?.sessionRecovery ?? null);
-  const [dismissed, setDismissed] = useState(false);
-  if (!info || dismissed) return null;
-  const close = () => setDismissed(true);
+  const later = useRecoveryLater();
+  const [busy, setBusy] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  if (!info || later) return null;
+  const postpone = () => { setConfirmDiscard(false); setRecoveryLater(true); };
+  // The dialog only closes when the engine confirms (runAction returns undefined on error).
+  const discard = async () => {
+    setBusy(true);
+    const r = await runAction(() => api.sessionDiscard(), 'Autoguardado descartado');
+    setBusy(false);
+    if (!r?.ok) setConfirmDiscard(false);
+  };
+  const restore = async () => {
+    setBusy(true);
+    const r = await runAction(() => api.sessionRestore(), 'Sesión restaurada', true);
+    setBusy(false);
+    if (r?.warning) notify(r.warning, 'error');
+  };
   return (
-    <Modal title="RECUPERAR SESIÓN" onClose={() => { void api.sessionDiscard(); close(); }}>
+    <Modal title="RECUPERAR SESIÓN" onClose={postpone}>
       <div className="form">
         <p>La sesión anterior terminó de forma inesperada. Hay un autoguardado de la edición en curso
           {info.programName ? <> («<b>{info.programName}</b>»)</> : null}{info.savedAt ? <> del <b>{info.savedAt}</b></> : null}.</p>
-        <p className="hint">RESTAURAR recupera el buffer de edición (sonidos, capas, efectos y mapeos) sin tocar los programas guardados.</p>
-        <Row>
-          <span className="grow" />
-          <Btn onClick={() => { void runAction(() => api.sessionDiscard(), 'Autoguardado descartado'); close(); }}>DESCARTAR</Btn>
-          <Btn variant="primary" onClick={() => { void runAction(() => api.sessionRestore(), 'Sesión restaurada', true); close(); }}>RESTAURAR</Btn>
-        </Row>
+        <p className="hint">RESTAURAR recupera el buffer de edición (sonidos, capas, efectos y mapeos) sin tocar los programas guardados.
+          MÁS TARDE lo conserva: el aviso <b>RECUPERAR</b> de la cabecera lo vuelve a abrir, y se ofrecerá en cada arranque hasta que decidas.</p>
+        {confirmDiscard ? (
+          <Row>
+            <span className="grow hint hint--warn">¿Borrar el autoguardado? No se puede deshacer.</span>
+            <Btn onClick={() => setConfirmDiscard(false)} disabled={busy}>CANCELAR</Btn>
+            <Btn variant="danger" onClick={() => void discard()} disabled={busy}>BORRAR</Btn>
+          </Row>
+        ) : (
+          <Row>
+            <Btn onClick={() => setConfirmDiscard(true)} disabled={busy}>DESCARTAR…</Btn>
+            <span className="grow" />
+            <Btn onClick={postpone} disabled={busy}>MÁS TARDE</Btn>
+            <Btn variant="primary" onClick={() => void restore()} disabled={busy}>RESTAURAR</Btn>
+          </Row>
+        )}
       </div>
     </Modal>
+  );
+}
+
+/** Header chip while a recovery is pending and the dialog was postponed. */
+export function RecoveryChip() {
+  const info = useEngine(s => s?.sessionRecovery ?? null);
+  const later = useRecoveryLater();
+  if (!info || !later) return null;
+  return (
+    <button type="button" className="head-alert head-alert--recovery" onClick={() => setRecoveryLater(false)}
+      title={`Hay una sesión sin restaurar${info.savedAt ? ` (${info.savedAt})` : ''}: clic para restaurarla o descartarla`}>
+      <span className="led is-on" aria-hidden="true" /><span className="head-alert__text">RECUPERAR</span>
+    </button>
   );
 }
 
@@ -62,8 +109,10 @@ export function MissingSamples() {
 /** PANIC: every note off (with fades), sustain released, bend / wheel centred. Mappable (MAP). */
 export function PanicButton() {
   const mapAttrs = useMapAttrs('panic');
+  // v40: emergency path (store/panic.ts), never queued behind loads / saves.
+  const phase = usePanicPhase();
   return (
-    <button type="button" className="head-panic" {...mapAttrs} onClick={() => void runAction(() => api.panic(), 'PANIC: notas apagadas')}
+    <button type="button" className={`head-panic is-${phase}`} {...mapAttrs} onClick={() => void panic()} data-phase={phase}
       title="PANIC: apaga todas las notas (con fundido), suelta el pedal y centra bend y rueda. Mapeable a un pad o pedal en modo MAP.">
       PANIC
     </button>
@@ -76,7 +125,7 @@ export function ClockSwitch() {
   const active = useEngine(s => s?.midiClockActive ?? false);
   const bpm = useEngine(s => s?.midiClockBpm ?? 0);
   return (
-    <button type="button" className={`tempo__ext${on ? ' is-on' : ''}${active ? ' is-receiving' : ''}`} aria-pressed={on}
+    <button type="button" className={`tempo__btn tempo__ext${on ? ' is-on' : ''}${active ? ' is-receiving' : ''}`} aria-pressed={on}
       onClick={() => void runAction(() => api.setParam('midiClockSync', on ? 0 : 1), on ? 'Tempo interno' : 'Tempo: MIDI CLOCK externo')}
       title={on ? `Sigue el MIDI Clock externo${active ? ` (${bpm.toFixed(1)} BPM)` : ' — sin señal de reloj'}` : 'EXT: seguir el MIDI Clock de un equipo externo'}>
       <span className="led" aria-hidden="true" />EXT

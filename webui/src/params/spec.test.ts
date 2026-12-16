@@ -31,7 +31,7 @@ describe('parameter specs', () => {
     expect(formatValue(makeSpec('L1_cut', 40, 20000), 1500)).toBe('1.5 kHz');
     expect(formatValue(makeSpec('pianoSample0Atk', 0.005, 5), 0.25)).toBe('250 ms');
     expect(formatValue(makeSpec('pianoPan', -1, 1), -0.5)).toBe('L50');
-    expect(formatValue(makeSpec('pianoVolume', 0, 1.5), 1.2)).toBe('120 %');
+    expect(formatValue(makeSpec('pianoVolume', 0, 1.5), 1.2)).toBe('80');          // v41: volumes read 0–100
     expect(formatValue(makeSpec('eqGain0', -15, 15), 3)).toBe('+3 dB');
   });
   it('does not show modulation amounts and multipliers as frequencies', () => {

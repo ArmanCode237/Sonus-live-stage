@@ -1,0 +1,132 @@
+/* v46 · PERFORM: piano layers that fill the column (LEVEL · GAIN · PAN · OCT · SEMI per layer),
+   module power keys, TRANSPOSE / OCTAVE rockers with an LCD window, and readable labels.
+   Everything is scoped to the PERFORM view (.view--main): other views keep their styles.
+   Loaded last (main.tsx), so it only needs the .console .view--main scope to win. */
+
+/* ------------------------------------------------------------ piano layers */
+.console .view--main .perform-col--piano .layers { flex: 1 1 0; min-height: 0; gap: 5px; overflow: auto; scrollbar-width: thin; }
+.console .view--main .perform-col--piano .layers > .layer-row--ext { flex: 1 1 0; min-height: 60px; max-height: 120px; }
+.console .view--main .layer-row--ext {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+  align-items: center; column-gap: 7px; row-gap: 3px; padding: 5px 8px 7px;
+}
+.console .view--main .layer-row--ext > .led-switch { grid-column: 1; grid-row: 1; }
+.console .view--main .layer-row--ext > .layer-row__tag { grid-column: 2; grid-row: 1; }
+.console .view--main .layer-row--ext > .layer-row__name { grid-column: 3; grid-row: 1; padding-block: 1px; }
+.console .view--main .layer-row--ext > .icon-btn { grid-column: 4; grid-row: 1; width: 22px; height: 22px; min-height: 0; padding: 0; }
+.console .view--main .layer-row--ext > .layer-row__knobs {
+  grid-column: 1 / -1; grid-row: 2; align-self: center;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
+  padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+/* knob · (label over value), side by side: a whole row of five fits the column */
+.console .view--main .layer-row--ext .layer-row__knobs .knob {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto;
+  align-items: center; justify-items: start; column-gap: 4px; row-gap: 1px; min-width: 0; margin: 0;
+}
+.console .view--main .layer-row--ext .layer-row__knobs .knob__svg { grid-row: 1 / span 2; width: 24px; height: 24px; }
+.console .view--main .layer-row--ext .layer-row__knobs .knob__label {
+  display: block; margin: 0; font: 700 8.5px/1 var(--font); letter-spacing: .08em; color: var(--muted, var(--ctl-muted));
+  white-space: nowrap; overflow: hidden; text-overflow: clip; max-width: 100%;
+}
+.console .view--main .layer-row--ext .layer-row__knobs .knob__value {
+  margin: 0; min-width: 0; max-width: 100%; height: auto; min-height: 0; padding: 1px 3px;
+  font-size: 9.5px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: clip;
+}
+.console .view--main .layer-row--ext:not(.has-sample) .layer-row__knobs { opacity: .55; }
+.console .view--main .layer-row--ext:not(.has-sample) .layer-row__knobs:hover { opacity: 1; }
+/* taller canvases: the knobs grow with the row */
+@container console (min-height: 900px) {
+  .console .view--main .layer-row--ext .layer-row__knobs .knob__svg { width: 30px; height: 30px; }
+  .console .view--main .layer-row--ext .layer-row__knobs .knob__label { font-size: 9.5px; }
+  .console .view--main .layer-row--ext .layer-row__knobs .knob__value { font-size: 10.5px; }
+}
+
+/* ------------------------------------------------------------ module power keys */
+.console .view--main .mix__strip--module { gap: 8px; padding: 6px 7px; align-items: stretch; }
+.console .view--main .module-key {
+  --tone: var(--led);
+  position: relative; flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  padding: 8px 6px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--ctl-edge);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ctl-raised) 92%, #fff 8%), var(--ctl-bg));
+  box-shadow: inset 0 1px 0 #ffffff14, inset 0 -2px 0 #00000059, 0 2px 0 #0000008c;
+  color: var(--ctl-muted); font: 800 11px/1 var(--font); letter-spacing: .14em;
+  transition: background .12s, border-color .12s, color .12s, box-shadow .12s, transform .06s;
+}
+.console .view--main .module-key--synth { --tone: var(--cyan); }
+.console .view--main .module-key--organ { --tone: var(--amber); }
+.console .view--main .module-key__led {
+  width: min(64%, 46px); height: 4px; border-radius: 2px; background: var(--ctl-led-off, #30363b);
+  box-shadow: inset 0 1px 1px #000a; transition: background .12s, box-shadow .12s;
+}
+.console .view--main .module-key__name { color: inherit; }
+.console .view--main .module-key__state { font: 700 9px/1 var(--display); letter-spacing: .16em; color: var(--ctl-muted); opacity: .8; }
+.console .view--main .module-key:hover { border-color: var(--ctl-edge-hi, var(--ctl-edge)); color: var(--ctl-text); }
+.console .view--main .module-key:active { transform: translateY(1px); box-shadow: inset 0 2px 4px #000a, 0 1px 0 #0000008c; }
+.console .view--main .module-key:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.console .view--main .module-key.is-on {
+  color: #fff; border-color: color-mix(in srgb, var(--tone) 60%, var(--ctl-edge));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 22%, var(--ctl-raised)), color-mix(in srgb, var(--tone) 6%, var(--ctl-bg)));
+  box-shadow: inset 0 1px 0 #ffffff1f, inset 0 -2px 0 #00000059, 0 2px 0 #0000008c, 0 0 12px color-mix(in srgb, var(--tone) 22%, transparent);
+}
+.console .view--main .module-key.is-on .module-key__led { background: var(--tone); box-shadow: 0 0 8px var(--tone), 0 0 2px var(--tone); }
+.console .view--main .module-key.is-on .module-key__state { color: var(--tone); opacity: 1; }
+
+/* ------------------------------------------------------------ OUTPUT: the title sits inside the box */
+.console .view--main .perform-col--center .mix__strip--master { padding-top: 8px; gap: 4px; }
+.console .view--main .perform-col--center .mix__strip--master > .mix__strip-title {
+  position: static; transform: none; margin: 0; padding: 0 6px; line-height: 1.2; white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ TRANSPOSE / OCTAVE rockers */
+.console .view--main .stepper--v46 { gap: 6px; }
+.console .view--main .stepper--v46 .stepper__rocker {
+  display: flex; align-items: stretch; height: 36px; padding: 0; overflow: hidden;
+  border-radius: 7px; border: 1px solid var(--ctl-edge);
+  background: var(--ctl-bg); box-shadow: inset 0 1px 2px #000a, 0 1px 0 #ffffff0d;
+}
+.console .view--main .stepper--v46 .stepper__key {
+  width: 30px; height: auto; margin: 0; border: 0; border-radius: 0; padding: 0;
+  display: grid; place-items: center; font: 700 17px/1 var(--font); color: var(--ctl-text);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ctl-raised) 90%, #fff 10%), var(--ctl-raised));
+  box-shadow: inset 0 1px 0 #ffffff1a, inset 0 -2px 0 #00000052;
+}
+.console .view--main .stepper--v46 .stepper__key--down { border-right: 1px solid #000000a6; }
+.console .view--main .stepper--v46 .stepper__key--up { border-left: 1px solid #000000a6; }
+.console .view--main .stepper--v46 .stepper__key:hover:not(:disabled) { color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--ctl-hover) 85%, #fff 15%), var(--ctl-hover)); }
+.console .view--main .stepper--v46 .stepper__key:active:not(:disabled) { box-shadow: inset 0 2px 4px #000c; background: var(--ctl-bg); }
+.console .view--main .stepper--v46 .stepper__key:disabled { color: var(--ctl-muted); opacity: .45; cursor: default; }
+.console .view--main .stepper--v46 .stepper__rocker .stepper__value {
+  position: relative; min-width: 64px; margin: 0; padding: 0 8px 7px;
+  height: auto; min-height: 0; max-height: none; align-self: stretch; line-height: 1;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  background: var(--lcd-bg); color: var(--lcd); border: 0; border-radius: 0;
+  box-shadow: inset 0 0 10px #0009; cursor: default; user-select: none;
+}
+.console .view--main .stepper--v46 .stepper__num { font: 700 15px/1 var(--display); min-width: 2ch; text-align: right; }
+.console .view--main .stepper--v46 .stepper__unit { font: 700 8.5px/1 var(--display); letter-spacing: .1em; color: var(--lcd-dim); }
+.console .view--main .stepper--v46 .stepper__pos {
+  position: absolute; left: 8px; right: 8px; bottom: 4px; height: 2px; border-radius: 1px; background: var(--lcd-line);
+}
+.console .view--main .stepper--v46 .stepper__pos > i {
+  position: absolute; top: -1px; width: 6px; height: 4px; margin-left: -3px; border-radius: 1px; background: var(--lcd);
+}
+.console .view--main .stepper--v46.is-shifted .stepper__num,
+.console .view--main .stepper--v46.is-shifted .stepper__unit { color: var(--amber); text-shadow: 0 0 6px color-mix(in srgb, var(--amber) 45%, transparent); }
+.console .view--main .stepper--v46.is-shifted .stepper__pos > i { background: var(--amber); box-shadow: 0 0 4px var(--amber); }
+.console .view--main .stepper--v46.is-shifted .stepper__label { color: var(--amber); }
+
+/* ------------------------------------------------------------ program pads: names on up to two lines */
+.console .view--main .pad .pad__name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  white-space: normal; overflow: hidden; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.15; max-width: 100%;
+}
+.console .view--main .pad { justify-content: flex-start; row-gap: 3px; padding-block: 6px; }
+.console .view--main .pad .pad__number { font-size: 19px; line-height: 1; }
+.console .view--main .pad .pad__name { font-size: 10px; line-height: 1.12; }
+@container console (min-height: 900px) {
+  .console .view--main .pad .pad__number { font-size: 24px; }
+  .console .view--main .pad .pad__name { font-size: 11px; }
+}

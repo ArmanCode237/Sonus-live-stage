@@ -82,10 +82,7 @@
 }
 .view--main .pad::after{content:"";pointer-events:none;position:absolute;left:8px;top:7px;bottom:7px;width:2px;border-radius:2px;background:#ffffff1b}
 .view--main .pad__number{position:static;display:block;font:800 21px/1 var(--display);letter-spacing:.035em;color:#e7eaec;padding-left:8px}
-.view--main .pad__caption{display:block;font:700 9px/1.1 var(--font);letter-spacing:.13em;color:var(--muted);margin-top:4px;padding-left:8px}
-.view--main .pad__oval{position:absolute;left:auto;right:11px;top:auto;bottom:14px;transform:none;width:21px;height:5px;border-radius:9px;background:#060708;box-shadow:inset 0 1px 1px #000,0 1px 0 #ffffff10}
 .view--main .pad__led{top:9px;right:10px;width:7px;height:7px;border-radius:50%;background:#4a2522;box-shadow:inset 0 1px 2px #000}
-.view--main .pad__name{max-width:100%;font:750 10px/1.2 var(--font);letter-spacing:.035em;color:var(--label);text-align:center;min-height:11px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 .view--main .pad:hover:not(:disabled){filter:brightness(1.19);transform:translateY(-1px)}
 .view--main .pad:active:not(:disabled){transform:translateY(2px);box-shadow:inset 0 1px 3px #0008,0 1px 0 #000}
 .view--main .pad.is-active{
@@ -111,8 +108,6 @@
   .view--main .pads{gap:10px 5px}
   .view--main .pads .pad{height:49px;padding:6px}
   .view--main .pad__number{font-size:17px;padding-left:7px}
-  .view--main .pad__caption{font-size:8.5px;padding-left:7px}
-  .view--main .pad__name{font-size:9px}
   .view--main .program-lcd{padding:13px 11px}
   .view--main .lcd__bar{font-size:10px}
 }
@@ -131,39 +126,15 @@
 .layer-row__meter{position:absolute;left:1px;right:1px;bottom:1px;height:3px;border-radius:0 0 6px 6px;overflow:hidden;display:flex;opacity:.9;pointer-events:none}
 .layer-row__meter .level-meter__track{background:transparent;box-shadow:none;border-radius:0}
 
-.zone-map{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-height:74px;max-height:150px;padding:7px 8px 5px;text-decoration:none;color:inherit;
-  border:1px solid var(--surface-1-edge);border-radius:7px;background:var(--surface-1)}
-.zone-map:hover{border-color:var(--line-hi)}
-.zone-map__title{font:800 10px/1 var(--font);letter-spacing:.16em;color:var(--label)}
-.zone-map__lanes{position:relative;flex:1 1 auto;display:flex;flex-direction:column;gap:2px;min-height:40px;padding:2px 0;
-  /* one tick per octave (C) on the 88-key scale */
-  background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/88*12 - 1px),#ffffff14 calc(100%/88*12 - 1px),#ffffff14 calc(100%/88*12)) calc(100%/88*3) 0 / 100% 100% no-repeat}
-.zone-map__lane{position:relative;flex:1 1 0;min-height:6px}
-.zone-map__bar{position:absolute;top:0;bottom:0;display:flex;align-items:center;padding-left:4px;border-radius:3px;overflow:hidden;
-  font:800 9px/1 var(--font);letter-spacing:.06em;color:#fff;background:linear-gradient(180deg,#e2414b,#a51f29);box-shadow:inset 0 1px 0 #ffffff30}
-.zone-map__bar.is-off{background:#5a5f66;color:#ffffff99}
-.zone-map__module{position:absolute;top:-1px;bottom:-1px;border:1px dashed #ffffff40;border-radius:4px;pointer-events:none}
-.zone-map__keys{position:relative;height:14px;border-radius:2px;
-  background:repeating-linear-gradient(90deg,#e8e8e8 0,#e8e8e8 calc(100%/52 - 1px),#9a9a9a calc(100%/52 - 1px),#9a9a9a calc(100%/52))}
-.zone-map__keys span{position:absolute;bottom:1px;transform:translateX(-50%);font:700 8.5px/1 var(--mono);color:#333}
 .layer-quick__voice{display:flex;flex-direction:column;justify-content:center;gap:4px}
 .perform-col--piano .layer-quick{align-items:flex-end}
 @container console (min-height:900px){
   .perform-col--piano .layers>.layer-row{max-height:60px}
-  .zone-map{max-height:240px}
 }
-/* the map absorbs whatever height the column leaves; lanes keep a readable size */
-.zone-map,.zone-map:is(*){max-height:none}
-.zone-map__lanes{justify-content:center}
-.zone-map__lane{flex:0 1 18px;max-height:18px}
-/* the five layers always show in full; only the zone map stretches or shrinks */
-.perform-col--piano .layers{flex:0 0 auto;overflow:visible}
-.perform-col--piano .layers>.layer-row{flex:0 0 auto;min-height:36px;max-height:none}
-.perform-col--piano .zone-map{flex:1 1 0;min-height:64px}
+/* v43: no zone map on PERFORM (KEYZONES lives in PIANO): the five layers share the column height */
+.perform-col--piano .layers{flex:1 1 auto;overflow:visible}
+.perform-col--piano .layers>.layer-row{flex:1 1 0;min-height:36px;max-height:64px}
 @container console (min-height:900px){ .perform-col--piano .layers>.layer-row{min-height:50px} }
-.zone-map__lanes{justify-content:flex-start;gap:3px}
-.zone-map__lane{flex:1 1 0;min-height:7px;max-height:40px}
-.zone-map__bar{font-size:10px}
 
 /* PERFORM | responsive MASTER/PAN/TUNE placement for EXE WebView and VST3 WebView2.
    The three existing ParamKnob components and their parameter bindings are unchanged.
@@ -223,3 +194,35 @@
 }
 /* ORGAN row: BROWSER and ROTARY have the knobs' rows (control · label · value), bottom-aligned. */
 .view--main .rotary-control__spacer{visibility:hidden}
+
+/* v41 · PERFORM console
+   Module headers carry the volume (PIANO · SYNTH · ORGAN · MASTER, see .head-vol);
+   MASTER shows each module's ON key beside its real output meter, then OUTPUT (PAN / TUNE);
+   the eight program keys hold their number and name, the active one lit. */
+.view--main .mix__strip--module{flex-direction:row;align-items:stretch;justify-content:center;gap:10px;padding:8px 8px 6px}
+.view--main .mix__strip--module .level-meter--vertical{padding:2px 0 4px;width:auto;min-height:0}
+.view--main .mix__strip--module .level-meter--vertical .level-meter__track{width:6px}
+.view--main .mix__strip--master{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.view--main .mix__strip-title{font:800 9.5px/1 var(--font);letter-spacing:.18em;color:var(--label);text-shadow:0 1px 1px #000b}
+.view--main .pads{gap:9px}
+.view--main .pads .pad{height:58px;gap:6px;padding:7px 24px 7px 10px}
+.view--main .pad__number{font-size:19px}
+.view--main .pad__name{display:block;max-width:100%;min-width:0;padding-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:750 10.5px/1.1 var(--font);letter-spacing:.06em;text-transform:uppercase;text-align:left;color:var(--muted)}
+.view--main .pad.is-active .pad__name{color:#fff}
+.view--main .pads.is-storing .pad__name{color:var(--amber)}
+@container console (max-height:760px){
+  .view--main .pads .pad{height:50px;gap:4px;padding-block:5px}
+  .view--main .pad__number{font-size:17px}
+}
+/* Quick edit: five knobs on one row; MONO / LEGATO beside them, or beside the title when the column is narrow. */
+.perform-col--piano .layer-quick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto;grid-template-areas:"title title title title title title" ". . . . . voice";
+  align-items:end;gap:4px 6px}
+.perform-col--piano .layer-quick__title{grid-area:title;width:auto}
+.perform-col--piano .layer-quick .knob{min-width:0}
+.perform-col--piano .layer-quick__voice{grid-area:voice}
+@container console (max-width:1120px){
+  .perform-col--piano .layer-quick{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-areas:"title title title voice voice"}
+  .perform-col--piano .layer-quick__title{align-self:center}
+  .perform-col--piano .layer-quick__voice{flex-direction:row;justify-content:flex-end;gap:6px}
+}

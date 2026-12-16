@@ -1,0 +1,6 @@
+/* v46 · readability fixes found by the text-edge audit (each rule is scoped to its view). */
+
+/* ORGAN · ENSEMBLE CHORUS: the six knobs stay on one row (at 960 px VOICES wrapped below and was cut off). */
+.console .view--organ .organ-chorus .knobs { flex-wrap: nowrap; gap: 4px; justify-content: space-between; }
+.console .view--organ .organ-chorus .knobs > .knob { min-width: 0; flex: 1 1 0; }
+.console .view--organ .organ-chorus .knobs .knob__value { max-width: 100%; }

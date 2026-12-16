@@ -9,6 +9,7 @@ import { ParamKnob } from '../../ui/Knob';
 import { THEMES, useTheme } from '../../store/theme';
 import { MOTIONS, setUiPref, useUiPrefs, UI_SCALE_OPTIONS } from '../../store/uiPrefs';
 import { UI_REF_H, UI_REF_W, useUiScaleInfo } from '../../store/uiZoom';
+import { DENSITY_LABEL, useDensity } from '../../store/density';
 import { useEngine } from '../../store/hooks';
 import { HttpAccess, OscDevice } from './NetworkSettings';
 import { describeConflict, loadMappings, refLabel, setMappingState, sourceLabel, useMappings } from '../../store/mappings';
@@ -176,6 +177,7 @@ function StatusBarChoice() {
 function DisplayPanel() {
   const { uiAutoFit, uiScale, motion } = useUiPrefs();
   const scale = useUiScaleInfo();
+  const density = useDensity();
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   return (
     <Panel title="PANTALLA" className="cfg-display" actions={<ThemeChoice />}>
@@ -198,6 +200,7 @@ function DisplayPanel() {
           <span>ZOOM EFECTIVO <b>{Math.round(scale.zoom * 100)} %</b></span>
           <span>LIENZO <b>{scale.width}×{scale.height}</b></span>
           <span>MOTOR <b>{scale.native ? 'NATIVO' : 'CSS'}</b></span>
+          <span title="Automática según el tamaño del lienzo: COMPACT (ventanas pequeñas y plugin), STANDARD, EXPANDED (pantallas grandes)">DENSIDAD <b>{DENSITY_LABEL[density]}</b></span>
         </div>
         <div className="cfg-display__row">
           <span className="live-safety__label">ANIMACIONES</span>
@@ -342,14 +345,18 @@ export default function SettingsView() {
   const current = TABS.find(t => t.id === tab)!;
   return (
     <div className="view view--settings">
-      <nav className="subnav settings-tabs" aria-label="Secciones de configuración" role="tablist">
+      {/* v41: categories in a column (name + what it holds); the chosen one fills the sheet. */}
+      <nav className="settings-cats" aria-label="Secciones de configuración" role="tablist" aria-orientation="vertical">
+        <span className="settings-cats__title">SETTINGS</span>
         {TABS.map(t => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} title={t.hint}
-            className={`subnav__item${tab === t.id ? ' is-active' : ''}`} onClick={() => select(t.id)}>{t.label}</button>
+            className={`settings-cats__item${tab === t.id ? ' is-active' : ''}`} onClick={() => select(t.id)}>
+            <b>{t.label}</b><small>{t.hint}</small>
+          </button>
         ))}
-        <span className="subnav__title">{current.hint}</span>
       </nav>
       <div className="settings-body" role="tabpanel" aria-label={current.label}>
+        <h2 className="settings-body__title">{current.label}<small>{current.hint}</small></h2>
         {tab === 'audio' && <AudioTab />}
         {tab === 'routing' && <div className="settings-page settings-page--single"><MidiRouting /></div>}
         {tab === 'mapping' && <div className="settings-page settings-page--fill"><Mapping /></div>}

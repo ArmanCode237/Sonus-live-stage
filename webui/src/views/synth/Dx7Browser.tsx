@@ -85,7 +85,7 @@ export function Dx7Browser({ layer }: { layer: number }) {
         <input ref={fileRef} type="file" accept=".syx" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ''; }} />
       </div>
       <p className="voice-card__hint" title="Motor DX7 de 6 operadores (msfa, el núcleo de Dexed): algoritmos, envolventes, escalado y LFO como en el original. Incluye los 33 cartuchos de Dexed (Dexed_01 y SynprezFM).">
-        msfa (núcleo de Dexed) · 33 cartuchos de fábrica · la voz se edita abajo en EDITOR DX7</p>
+        msfa (núcleo de Dexed) · 33 cartuchos de fábrica · la voz se edita en OPERADORES</p>
       {pop.open && (
         <VoicePopover title={searching ? `RESULTADOS · «${query.trim()}»` : `CARTUCHO · ${bank?.name ?? ''}`} onClose={() => pop.setOpen(false)}>
           <ul className="dx7__voices" aria-label="Voces DX7">

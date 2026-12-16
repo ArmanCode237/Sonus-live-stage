@@ -14,12 +14,19 @@ import {
 import type { Provider } from './providers';
 
 type View = 'list' | 'grouped' | 'cards';
-interface Prefs { sort: SortKey; view: View; preview: boolean }
+interface Prefs { sort: SortKey; view: View; preview: boolean; /** v42 synth: last section (patches / layer voices). */ section?: Scope }
 const PREFS_KEY = (m: BrowserModule) => `liveStage.browser.${m}`;
 function readPrefs(m: BrowserModule): Prefs {
   try { return { sort: 'number', view: 'grouped', preview: false, ...(JSON.parse(localStorage.getItem(PREFS_KEY(m)) ?? '{}') as Partial<Prefs>) }; }
   catch { return { sort: 'number', view: 'grouped', preview: false }; }
 }
+
+/** v42 synth browser sections: whole patches and one-layer voices are separate lists, so a DX7
+ *  voice (1 000+ of them, they only change one layer) is never mistaken for a patch. */
+const SECTION: Record<Scope, { title: string; sub: string }> = {
+  module: { title: 'PATCHES', sub: 'Sintetizador completo · capas A–D' },
+  layer: { title: 'VOCES POR CAPA', sub: 'solo cambian la capa elegida' },
+};
 
 const LAYER_LABELS: Record<BrowserModule, string[]> = { synth: ['A', 'B', 'C', 'D'], piano: ['L1', 'L2', 'L3', 'L4', 'L5'], organ: [] };
 
@@ -53,8 +60,8 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
   extra?: ReactNode;
 }) {
   const meta = useBrowserMeta();
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [prefs, setPrefsState] = useState<Prefs>(() => readPrefs(module));
+  const [filters, setFilters] = useState<Filters>(() => (module === 'synth' ? { ...EMPTY_FILTERS, scope: prefs.section ?? 'module' } : EMPTY_FILTERS));
   const [selected, setSelected] = useState<string | null>(provider.activeKey);
   const [target, setTarget] = useState(layer);
   const [sub, setSub] = useState<{ item: ResolvedItem; list: SubItem[] } | null>(null);
@@ -81,17 +88,23 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
     };
   }), [provider.items, meta]);
 
-  const results = useMemo(() => sortItems(applyFilters(resolved, filters), filters.recents ? 'recent' : prefs.sort), [resolved, filters, prefs.sort]);
-  const rows = useMemo(() => groupRows(results, prefs.view === 'grouped' && !filters.recents), [results, prefs.view, filters.recents]);
+  // The scope filter only makes sense when the module mixes both kinds of sounds.
+  const mixedScopes = useMemo(() => new Set(resolved.map(scopeOf)).size > 1, [resolved]);
+  // v42: the synth shows them as two sections (tabs); with a single kind there are no sections.
+  const sectioned = module === 'synth' && mixedScopes;
+  const applied = useMemo<Filters>(() => (module === 'synth' && !sectioned ? { ...filters, scope: null } : filters), [filters, module, sectioned]);
+  const results = useMemo(() => sortItems(applyFilters(resolved, applied), applied.recents ? 'recent' : prefs.sort), [resolved, applied, prefs.sort]);
+  const rows = useMemo(() => groupRows(results, prefs.view === 'grouped' && !applied.recents), [results, prefs.view, applied.recents]);
   const facets = useMemo(() => ({
-    origins: facetCounts(applyFilters(resolved, filters, 'origin'), i => i.origin) as [Origin, number][],
-    scopes: facetCounts(applyFilters(resolved, filters, 'scope'), i => scopeOf(i)) as [Scope, number][],
-    categories: facetCounts(applyFilters(resolved, filters, 'category'), i => i.category),
-    tags: facetCounts(applyFilters(resolved, filters, 'tags'), i => i.tags, true).slice(0, 40),
-    engines: facetCounts(applyFilters(resolved, filters, 'engine'), i => i.engine),
-    favorites: applyFilters(resolved, filters, 'favorites').filter(i => i.favorite).length,
+    origins: facetCounts(applyFilters(resolved, applied, 'origin'), i => i.origin) as [Origin, number][],
+    scopes: facetCounts(applyFilters(resolved, applied, 'scope'), i => scopeOf(i)) as [Scope, number][],
+    categories: facetCounts(applyFilters(resolved, applied, 'category'), i => i.category),
+    groups: facetCounts(applyFilters(resolved, applied, 'group'), i => i.group),
+    tags: facetCounts(applyFilters(resolved, applied, 'tags'), i => i.tags, true).slice(0, 40),
+    engines: facetCounts(applyFilters(resolved, applied, 'engine'), i => i.engine),
+    favorites: applyFilters(resolved, applied, 'favorites').filter(i => i.favorite).length,
     recents: resolved.filter(i => i.lastUsed > 0).length,
-  }), [resolved, filters]);
+  }), [resolved, applied]);
   const current = resolved.find(i => i.key === selected) ?? null;
   // Categories named after a source (DX7, D-50, MT-32…) are collections, not kinds of sound.
   const collectionNames = new Set(Object.values(ORIGIN_LABEL));
@@ -153,9 +166,14 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
 
   const layers = LAYER_LABELS[module];
   const scopeText = SCOPE[module];
-  // The scope filter only makes sense when the module mixes both kinds of sounds.
-  const mixedScopes = new Set(resolved.map(scopeOf)).size > 1;
-  const anyFilter = filters.scope || filters.query || filters.origin !== 'all' || filters.favorites || filters.recents || filters.category || filters.tags.length || filters.engine;
+  const section = sectioned ? (filters.scope ?? 'module') : null;
+  const setSection = (sc: Scope) => {
+    patch({ scope: sc, group: null, category: null, origin: 'all', engine: null }); setPrefs({ section: sc });
+    // the details panel follows the section: the selection only stays if it belongs to it
+    setSub(null); setSelected(s => (s && resolved.some(i => i.key === s && scopeOf(i) === sc) ? s : null));
+  };
+  const clearFilters = () => setFilters({ ...EMPTY_FILTERS, scope: module === 'synth' ? filters.scope : null });
+  const anyFilter = (!sectioned && filters.scope) || filters.group || filters.query || filters.origin !== 'all' || filters.favorites || filters.recents || filters.category || filters.tags.length || filters.engine;
 
   const body = (
       <div className="sb" onKeyDown={onKey}>
@@ -169,7 +187,7 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
               <button key={o} type="button" className={`sb__facet sb__facet--${o}${filters.origin === o ? ' is-on' : ''}`} onClick={() => patch({ origin: filters.origin === o ? 'all' : o })}>
                 <span>{ORIGIN_LABEL[o]}</span><b>{c}</b></button>))}
           </div>
-          {mixedScopes && (
+          {mixedScopes && !sectioned && (
             <div className="sb__group">
               <span className="sb__title">QUÉ REEMPLAZA</span>
               {(['module', 'layer'] as Scope[]).map(sc => (
@@ -185,7 +203,17 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
             <button type="button" className={`sb__facet${filters.recents ? ' is-on' : ''}`} onClick={() => patch({ recents: !filters.recents })}>
               <span>⟲ RECIENTES</span><b>{Math.min(30, facets.recents)}</b></button>
           </div>
-          <div className="sb__group sb__group--scroll">
+          {section === 'layer' && facets.groups.length > 0 && (
+            <div className="sb__group sb__group--scroll">
+              <span className="sb__title">CARTUCHOS / BANCOS</span>
+              <button type="button" className={`sb__facet${!filters.group ? ' is-on' : ''}`} onClick={() => patch({ group: null })}>
+                <span>TODOS</span><b>{facets.groups.reduce((n, [, c]) => n + c, 0)}</b></button>
+              {facets.groups.map(([g, n]) => (
+                <button key={g} type="button" className={`sb__facet${filters.group === g ? ' is-on' : ''}`} title={g} onClick={() => patch({ group: filters.group === g ? null : g })}>
+                  <span>{g}</span><b>{n}</b></button>))}
+            </div>
+          )}
+          {section !== 'layer' && <div className="sb__group sb__group--scroll">
             <span className="sb__title">CATEGORÍAS</span>
             {soundCategories.map(([c, n]) => (
               <button key={c} type="button" className={`sb__facet${filters.category === c ? ' is-on' : ''}`} onClick={() => patch({ category: filters.category === c ? null : c })}>
@@ -194,7 +222,7 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
             {collections.map(([c, n]) => (
               <button key={c} type="button" className={`sb__facet sb__facet--collection${filters.category === c ? ' is-on' : ''}`} onClick={() => patch({ category: filters.category === c ? null : c })}>
                 <span>{c}</span><b>{n}</b></button>))}
-          </div>
+          </div>}
           {facets.engines.length > 1 && (
             <div className="sb__group">
               <span className="sb__title">{module === 'piano' ? 'FORMATO / TIPO' : 'MOTOR'}</span>
@@ -218,6 +246,23 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
 
         {/* ------------------------------------------------------------ results */}
         <section className="sb__results" aria-label="Resultados">
+          {section && (
+            <div className="sb__sections">
+              <div className="sb__section-tabs" role="tablist" aria-label="Tipo de sonido">
+                {(['module', 'layer'] as Scope[]).map(sc => (
+                  <button key={sc} type="button" role="tab" aria-selected={section === sc} title={scopeText[sc].text}
+                    className={`sb__section sb__section--${sc}${section === sc ? ' is-on' : ''}`} onClick={() => setSection(sc)}>
+                    <i className={`sb__scope-dot sb__scope-dot--${sc}`} aria-hidden="true" />
+                    <span className="sb__section-text"><b>{SECTION[sc].title}</b><small>{SECTION[sc].sub}</small></span>
+                    <span className="sb__section-count">{facets.scopes.find(([k]) => k === sc)?.[1] ?? 0}</span>
+                  </button>))}
+              </div>
+              {section === 'layer' && layers.length > 0 && (
+                <div className="sb__section-target"><span>CARGAR EN LA CAPA</span>
+                  <Segmented label="Capa destino" options={layers} value={target} onChange={setTarget} /></div>
+              )}
+            </div>
+          )}
           <div className="sb__bar">
             <input ref={searchRef} className="input sb__search" type="search" autoFocus placeholder="Buscar: palabras, categoría, #etiqueta…  ( / )"
               aria-label="Buscar sonido" value={filters.query} onChange={e => patch({ query: e.target.value })} />
@@ -231,7 +276,8 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
           </div>
           <div className="sb__status">
             <span>{results.length} / {resolved.length}{provider.loading ? ' · cargando fuentes…' : ''}</span>
-            {anyFilter ? <button type="button" className="sb__clear" onClick={() => setFilters(EMPTY_FILTERS)}>LIMPIAR FILTROS</button> : null}
+            {anyFilter ? <button type="button" className="sb__clear" onClick={clearFilters}>LIMPIAR FILTROS</button> : null}
+            {section === 'layer' && <span className="sb__section-note">Solo cambia la capa {layers[target]}: el resto del patch no se toca.</span>}
             <label className="sb__preview" title="Carga el sonido al moverte con ↑ ↓ (útil en estudio; desactivado por seguridad en directo)">
               <input type="checkbox" checked={prefs.preview} onChange={e => setPrefs({ preview: e.target.checked })} /> PRE-ESCUCHA
             </label>
@@ -244,9 +290,9 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
                 const scope = scopeOf(it);
                 const active = it.key === provider.activeKey;
                 // Origin only when it says something (not FÁBRICA, not already filtered by it).
-                const showOrigin = it.origin !== 'factory' && filters.origin === 'all';
+                const showOrigin = it.origin !== 'factory' && filters.origin === 'all' && section !== 'layer';
                 // The category is already the group header: show the engine / source instead.
-                const detail = it.detail && it.detail.toUpperCase() !== it.category.toUpperCase() ? it.detail : it.engine ?? '';
+                const detail = it.detail && it.detail.toUpperCase() !== it.category.toUpperCase() && it.detail !== it.group ? it.detail : it.engine ?? '';
                 return (
                 <div key={it.key} data-key={it.key} role="option" aria-selected={it.key === selected}
                   title={mixedScopes ? scopeText[scope].title : undefined}
@@ -260,13 +306,15 @@ export function SoundBrowser({ module, title, provider, layer = 0, onClose, extr
                   {prefs.view !== 'cards' && it.tags.slice(0, 3).map(t => <span key={t} className="sb__tag">#{t}</span>)}
                   {showOrigin && <span className={`sb__origin sb__origin--${it.origin}`}>{ORIGIN_LABEL[it.origin]}</span>}
                   {/* Only a layer item says where it goes; a whole patch is the amber bar. Piano: Performances. */}
-                  {mixedScopes && scope === 'layer' && module !== 'piano' && <span className="sb__scope sb__scope--layer" title={scopeText.layer.text}>→ {scopeText.layer.badge} {layers[target]}</span>}
+                  {mixedScopes && !sectioned && scope === 'layer' && module !== 'piano' && <span className="sb__scope sb__scope--layer" title={scopeText.layer.text}>→ {scopeText.layer.badge} {layers[target]}</span>}
                   {mixedScopes && scope === 'module' && module === 'piano' && <span className="sb__scope sb__scope--module" title={scopeText.module.text}>{scopeText.module.badge}</span>}
                   <span className="sb__detail" title={detail}>{busy === it.key ? 'CARGANDO…' : detail}</span>
                 </div>
                 );
               })())}
-            {!rows.length && <Empty>{provider.loading ? 'Cargando…' : anyFilter ? 'Sin resultados con estos filtros.' : 'No hay sonidos.'}</Empty>}
+            {!rows.length && <Empty>{provider.loading ? 'Cargando…' : anyFilter ? 'Sin resultados con estos filtros.' : 'No hay sonidos.'}
+              {section && filters.query && (facets.scopes.find(([k]) => k !== section)?.[1] ?? 0) > 0 &&
+                <> {facets.scopes.find(([k]) => k !== section)?.[1]} en {SECTION[section === 'module' ? 'layer' : 'module'].title}.</>}</Empty>}
           </div>
         </section>
 

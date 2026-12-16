@@ -20,6 +20,7 @@ import { DirtyTag } from '../../ui/DirtyTag';
 import { OrganSoundBrowser, SynthSoundBrowser } from '../../browser/ModuleBrowsers';
 import { useOrganPresetRef, useSynthPresetRef } from '../../store/synthUserPatch';
 import { Drawbar } from '../shared/Drawbar';
+import { HeadVolume } from '../shared/HeadVolume';
 import { MasterSection } from '../shared/Master';
 import { PianoLayersModule } from '../shared/PianoLayers';
 import { ProgramDisplay, ProgramPads } from '../shared/Programs';
@@ -49,7 +50,8 @@ function SynthModule() {
     <Panel title="SYNTH" power={{ id: 'synthEnabled', label: 'Synth' }} className="panel--module mini-module synth-mini"
       actions={<><Btn small active={!shownUser && favorites.has(presetId)} disabled={Boolean(shownUser)}
         onClick={() => void toggleFavorite(presetId)}
-        title={shownUser ? 'Favoritos: solo para presets de fábrica (usa el BROWSER para el resto)' : 'Marcar el preset actual como favorito'}>★</Btn><EditLink to="/synth" /></>}>
+        title={shownUser ? 'Favoritos: solo para presets de fábrica (usa el BROWSER para el resto)' : 'Marcar el preset actual como favorito'}>★</Btn><EditLink to="/synth" />
+        <HeadVolume id="synthMasterVol" /></>}>
       <Lcd className="mini-lcd">
         {/* A user / D-50 patch is not a factory number: show its origin instead of a stale "PATCH 001". */}
         <div className="lcd__bar"><span>{shownUser ? (shownUser.kind === 'USER' ? 'USUARIO' : shownUser.kind) : `PATCH ${String(presetId).padStart(3, '0')} / ${SYNTH_FACTORY.length}`}</span>
@@ -67,7 +69,6 @@ function SynthModule() {
         <div className="mini-layers" role="group" aria-label="Capas del synth">
           {Array.from({ length: SYNTH_LAYER_COUNT }, (_, i) => <ParamToggle key={i} id={`L${i + 1}_en`} label={SYNTH_LAYER_NAMES[i]} small />)}
         </div>
-        <ParamKnob id="synthMasterVol" label="LEVEL" size="sm" />
         <ParamKnob id="synthMacroCutoff" label="TIMBRE" size="sm" />
       </div>
       {browsing && <SynthSoundBrowser onClose={() => setBrowsing(false)} />}
@@ -101,7 +102,7 @@ function OrganModule() {
   const current = useOrganPresetRef();
   return (
     <Panel title="ORGAN" power={{ id: 'organEnabled', label: 'Organ' }} className="panel--module mini-module organ-mini"
-      actions={<EditLink to="/organ" />}>
+      actions={<><EditLink to="/organ" /><HeadVolume id="organVolume" /></>}>
       <Lcd className="mini-lcd">
         <div className="lcd__bar"><span>{ORGAN_MODELS[model] ?? 'ORGAN'}</span><span><DirtyTag module={2} /> {current?.kind ?? ''}</span></div>
         <div className="mini-lcd__name"><PixelText text={current?.name ?? 'Registro actual'} /></div>
@@ -113,7 +114,6 @@ function OrganModule() {
           <output className="knob__value rotary-control__spacer" aria-hidden="true">&nbsp;</output>
         </div>
         <RotaryButton />
-        <ParamKnob id="organVolume" label="LEVEL" size="sm" />
         <ParamKnob id="organDrive" label="DRIVE" size="sm" />
       </div>
       <div className="mini-drawbars">{DRAWBAR_FOOTAGES.map((_, i) => <Drawbar key={i} index={i} />)}</div>

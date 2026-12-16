@@ -28,6 +28,9 @@ export interface BrowserItem {
   baseTags?: string[];
   /** Synth engine(s) or sample format. */
   engine?: string;
+  /** v42: collection inside a source (the DX7 cartridge, the MT-32 ROM bank). Grouped views use it
+   *  instead of the category, and the browser lists it as its own filter (CARTUCHOS). */
+  group?: string;
   /** Short text on the right of a row (bank, format · size…). */
   detail?: string;
   /** Rows of the details panel. */
@@ -70,8 +73,9 @@ export interface Filters {
   category: string | null;
   tags: string[];
   engine: string | null;
+  group: string | null;
 }
-export const EMPTY_FILTERS: Filters = { query: '', scope: null, origin: 'all', favorites: false, recents: false, category: null, tags: [], engine: null };
+export const EMPTY_FILTERS: Filters = { query: '', scope: null, origin: 'all', favorites: false, recents: false, category: null, tags: [], engine: null, group: null };
 
 export type SortKey = 'number' | 'name' | 'category' | 'recent' | 'used' | 'origin';
 export const SORT_LABEL: Record<SortKey, string> = {
@@ -86,7 +90,7 @@ export const normalise = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '
 export function matchesQuery(item: ResolvedItem, query: string): boolean {
   const words = normalise(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = normalise([item.name, item.category, ORIGIN_LABEL[item.origin], item.engine ?? '', item.detail ?? '', item.number ?? '',
+  const hay = normalise([item.name, item.category, ORIGIN_LABEL[item.origin], item.engine ?? '', item.detail ?? '', item.number ?? '', item.group ?? '',
     ...item.tags.map(t => `#${t}`)].join(' '));
   return words.every(w => (w.startsWith('#') && w.length > 1 ? item.tags.some(t => normalise(t) === w.slice(1)) : hay.includes(w)));
 }
@@ -106,6 +110,7 @@ export function applyFilters(items: ResolvedItem[], f: Filters, skip?: keyof Fil
     (!recentKeys || recentKeys.has(i.key)) &&
     (skip === 'category' || !f.category || i.category === f.category) &&
     (skip === 'engine' || !f.engine || i.engine === f.engine) &&
+    (skip === 'group' || !f.group || i.group === f.group) &&
     (skip === 'tags' || f.tags.every(t => i.tags.includes(t))) &&
     (skip === 'query' || matchesQuery(i, f.query)));
 }
@@ -142,12 +147,12 @@ export function facetCounts(items: ResolvedItem[], pick: (i: ResolvedItem) => st
   return [...m.entries()].sort((a, b) => (byCount ? b[1] - a[1] : 0) || collator.compare(a[0], b[0]));
 }
 
-/** Rows of the list: items, or category headers followed by their items. */
+/** Rows of the list: items, or category (or collection: `group`) headers followed by their items. */
 export type Row = { kind: 'header'; label: string; count: number } | { kind: 'item'; item: ResolvedItem };
 export function groupRows(items: ResolvedItem[], grouped: boolean): Row[] {
   if (!grouped) return items.map(item => ({ kind: 'item', item }));
   const groups = new Map<string, ResolvedItem[]>();
-  for (const i of items) { const g = groups.get(i.category); if (g) g.push(i); else groups.set(i.category, [i]); }
+  for (const i of items) { const k = i.group ?? i.category; const g = groups.get(k); if (g) g.push(i); else groups.set(k, [i]); }
   const rows: Row[] = [];
   for (const [label, list] of groups) { rows.push({ kind: 'header', label, count: list.length }); for (const item of list) rows.push({ kind: 'item', item }); }
   return rows;

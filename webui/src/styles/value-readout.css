@@ -14,7 +14,9 @@
   box-shadow: inset 0 1px 3px #000c, 0 1px 0 #ffffff14;
   transition: border-color .12s var(--ease), box-shadow .12s var(--ease);
 }
-.value__num { font-weight: 650; }
+.value__num { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* v42: the width comes from ValueReadout (widest text of the parameter): fixed while turning. */
+.knob__value, .fader__value { flex: none; overflow: hidden; }
 .value__unit { font-size: .8em; font-weight: 500; letter-spacing: 0; color: var(--oled-dim); }
 
 .knob__value.is-editable, .fader__value.is-editable { cursor: text; }

@@ -1,7 +1,7 @@
 // Synth library end-to-end check against a running SonusLiveStage:
 //  - favourites: ★ in SYNTH appears in ★ FAVORITOS on SYNTH and the PERFORM browser window; it offers ALL;
 //  - GUARDAR stores an edit over a factory slot (name + sound) and RESTAURAR ORIGINAL reverts it;
-//  - VOICE tab edits the voice settings that are in effect (global or per layer).
+//  - EXPRESIÓN · MOD · SEQ page (MODE · GLIDE) edits the voice settings that are in effect (global or per layer).
 // Every favourite, factory edit and the active preset are restored at the end.
 //   node scripts/synth-library-smoke.mjs [baseUrl]
 import { chromium } from 'playwright-core';
@@ -115,7 +115,7 @@ try {
   // ---------------------------------------------------------- VOICE tab
   await post('/api/synth/factory/load', { id: 137 });   // Minimoog · Classic Bass: global LEGATO
   await open('/synth');
-  await page.locator('.synth-deck__tabs .tabs__tab', { hasText: 'VOICE' }).click();
+  await page.locator('.srk-tabs .srk-tab', { hasText: 'EXPRESIÓN' }).click();
   const group = page.locator('fieldset', { has: page.locator('legend', { hasText: 'MODE · GLIDE' }) });
   check(await group.locator('legend').textContent().then(t => t.includes('GLOBAL')), 'VOICE shows the global scope for a global preset');
   check(await group.locator('.segmented__item.is-active', { hasText: 'LEGATO' }).count() === 1, 'VOICE shows LEGATO (the mode in effect)');
