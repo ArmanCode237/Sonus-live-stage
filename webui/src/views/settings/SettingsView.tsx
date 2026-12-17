@@ -12,6 +12,7 @@ import { UI_REF_H, UI_REF_W, useUiScaleInfo } from '../../store/uiZoom';
 import { DENSITY_LABEL, useDensity } from '../../store/density';
 import { useEngine } from '../../store/hooks';
 import { HttpAccess, OscDevice } from './NetworkSettings';
+import { StylePanel } from './StylePanel';
 import { describeConflict, loadMappings, refLabel, setMappingState, sourceLabel, useMappings } from '../../store/mappings';
 import { openMappingMenu } from '../../ui/MappingLayer';
 import { Btn, Empty, Field, Panel, Row, Segmented, Select } from '../../ui/controls';
@@ -244,7 +245,7 @@ function LiveSafety() {
         <Segmented label="Presupuesto de RAM de samples" options={budgets.map(b => `${b / 1024} GB`)} values={budgets}
           value={sys?.sampleMemoryBudgetMB ?? 4096} onChange={v => void setBudget(Number(v))} />
         <span className="hint">{sys ? `${Math.round(sys.sampleResidentMB)} MB en uso.` : ''} Por encima del presupuesto se liberan los
-          instrumentos sin usar (nunca los de los 8 programas ni las capas activas).</span>
+          instrumentos sin usar (nunca los de los 16 programas ni las capas activas).</span>
       </Row>
       <Row wrap>
         <span className="live-safety__label">AUDIO</span>
@@ -290,7 +291,7 @@ const TABS = [
   { id: 'routing', label: 'ENRUTADO MIDI', hint: 'Qué teclado o canal toca cada capa' },
   { id: 'mapping', label: 'MAPEOS · OSC', hint: 'Controladores MIDI / OSC asignados a parámetros' },
   { id: 'system', label: 'SISTEMA', hint: 'Voces, afinación, seguridad en directo y acceso de red' },
-  { id: 'display', label: 'PANTALLA', hint: 'Tamaño de la interfaz, tema y barra de estado' },
+  { id: 'display', label: 'PANTALLA', hint: 'Tamaño de la interfaz, tema, estilo de los controles y barra de estado' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -361,7 +362,7 @@ export default function SettingsView() {
         {tab === 'routing' && <div className="settings-page settings-page--single"><MidiRouting /></div>}
         {tab === 'mapping' && <div className="settings-page settings-page--fill"><Mapping /></div>}
         {tab === 'system' && <SystemTab />}
-        {tab === 'display' && <div className="settings-page settings-page--single"><DisplayPanel /></div>}
+        {tab === 'display' && <div className="settings-page settings-page--split"><DisplayPanel /><StylePanel /></div>}
       </div>
     </div>
   );

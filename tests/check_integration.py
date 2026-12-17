@@ -1,4 +1,4 @@
-"""Live Stage V30 React-only source & 8-program integration contract.
+"""Live Stage React-only source & 16-program integration contract (v56).
 This replaces legacy checks that referenced removed ui/js/*.js files.
 Does not substitute for running the C++ realtime audio engine on target hardware.
 """
@@ -10,17 +10,18 @@ root = Path(__file__).resolve().parents[1]
 def read(path):
     return (root / path).read_text(encoding='utf-8')
 
-# Global bank and legacy migration are explicitly 8-slot only.
+# v56: global bank of 16 programs (two banks of 8). The shipped programs.json may still be an
+# 8-slot bank: the app appends empty slots 9-16 on first start (backup programs_8slots_backup.json).
 programs = json.loads(read('programs.json'))
-assert len(programs) == 8 and isinstance(programs, list)
-assert [p['slot'] for p in programs] == list(range(1, 9))
-assert all(isinstance(p.get('params'), dict) and p.get('name') for p in programs)
-assert 'kProgramSlots = 8' in read('src/app/StageApp.h')
-assert 'programs_16slots_backup.json' in read('src/app/StageApp.cpp')
+assert isinstance(programs, list) and len(programs) in (8, 16)
+assert [p['slot'] for p in programs] == list(range(1, len(programs) + 1))
+assert all(p.get('empty') or (isinstance(p.get('params'), dict) and p.get('name')) for p in programs)
+assert 'kProgramSlots = 16' in read('src/app/StageApp.h')
+assert 'slots_backup.json' in read('src/app/StageApp.cpp')
 assert 'std::clamp(body.value("slot", 0), 0, kProgramSlots - 1)' in read('src/app/routes/ProgramRoutes.cpp')
-assert 'PROGRAM_SLOTS = 8' in read('webui/src/data/constants.ts')
+assert 'PROGRAM_SLOTS = 16' in read('webui/src/data/constants.ts')
 program_view = read('webui/src/views/shared/Programs.tsx')
-assert 'Array.from({ length: PROGRAM_SLOTS }' in program_view
+assert 'Array.from({ length: PROGRAM_BANK_SIZE }' in program_view
 assert 'aria-pressed' in program_view and 'api.recallProgram' in program_view and 'api.storeProgram' in program_view
 skin = read('webui/src/styles/pro-console.css')
 assert re.search(r'\.pads\s*\{[^}]*grid-template-columns:repeat\(4', skin)

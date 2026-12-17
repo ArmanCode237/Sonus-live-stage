@@ -1,0 +1,246 @@
+/* v56/v57 — ESTILO DE INTERFAZ: VINTAGE · piezas (hardware de los 80/90).
+   Elementos tomados del análisis de improveRef/UI_design y adaptados a la consola:
+   texturas (grano, metal cepillado), tornillos, títulos de panel en franja, knob estriado con escala
+   impresa, encoder metálico, tapa de fader metálica con escala, teclas que se iluminan, LEDs de lámpara,
+   números de 7 segmentos, medidores por segmentos y teclado marfil.
+   Cada parte depende de su atributo <html data-ui-PARTE="vintage"> (store/uiStyle.ts), así se pueden
+   combinar con las piezas MODERNAS. El color sigue al TEMA: franjas rojas en STAGE, azul pizarra en
+   STUDIO DARK; teclas verdes en STAGE y ámbar en STUDIO DARK (paleta en vintage-palette.css). Solo presentación; se carga la última. Sin !important. */
+
+:root {
+  --vt-strip-a: #8a3a32;
+  --vt-strip-b: #4f1f1c;
+  --vt-strip-edge: #bc77664f;
+  /* Lámpara de las teclas: ÁMBAR (STUDIO DARK). En STAGE es VERDE (abajo). */
+  --vt-lamp-hi: #fff1b1;
+  --vt-lamp: #ffbd54;
+  --vt-lamp-lo: #b65c22;
+  --vt-lamp-edge: #884b2b;
+  --vt-lamp-glow: #ff9a3955;
+  --vt-lamp-core: #4a170d;
+  --vt-lamp-shine: #ffd8a2;
+  --vt-lamp-ink: #2b1406;
+  --vt-lamp-ink2: #5a2a0c;
+  --vt-lamp-fil: #6a2f0f;
+  --vt-ivory: #eee5d0;
+  --vt-ink: #e4dac4;
+}
+:root:not([data-theme="studio"]) {   /* v58: en STAGE las teclas se encienden en VERDE */
+  --vt-lamp-hi: #ecffd6;
+  --vt-lamp: #86e86a;
+  --vt-lamp-lo: #2f8f35;
+  --vt-lamp-edge: #2f6a2b;
+  --vt-lamp-glow: #6dff5a55;
+  --vt-lamp-core: #0f3a12;
+  --vt-lamp-shine: #d4ffc0;
+  --vt-lamp-ink: #0c2a0e;
+  --vt-lamp-ink2: #144a17;
+  --vt-lamp-fil: #1d5a1f;
+}
+:root[data-theme="studio"] {   /* v58: STUDIO DARK recupera el azul pizarra en las franjas */
+  --vt-strip-a: #2e4560;
+  --vt-strip-b: #172434;
+  --vt-strip-edge: #6f95bd4f;
+}
+
+/* ───────────── FONDOS: grano, metal cepillado, tornillos, franjas de título ───────────── */
+[data-ui-surfaces="vintage"] .console {
+  --alu-grain: url('../../assets/vintage/grain.svg');
+  --alu-grain-opacity: .55;
+}
+[data-ui-surfaces="vintage"] .console::before { background: url('../../assets/vintage/grain.svg') 0 0 / 160px 160px; mix-blend-mode: overlay; opacity: .55; }
+/* Tornillos en las esquinas superiores del chasis (una sola capa, sin elementos nuevos); abajo está la
+   barra de estado y sus botones, por eso no se atornilla. */
+[data-ui-surfaces="vintage"] .console::after {
+  content: ""; position: absolute; inset: 0; z-index: 50; pointer-events: none;
+  background:
+    url('../../assets/vintage/screw.svg') left 3px top 3px / 13px 13px no-repeat,
+    url('../../assets/vintage/screw.svg') right 3px top 3px / 13px 13px no-repeat;
+}
+[data-ui-surfaces="vintage"] .console .console__head {
+  background: url('../../assets/vintage/brushed-metal.svg') 0 0 / 240px 100%, var(--head-bg);
+  border-bottom: 3px solid var(--vt-strip-a);
+}
+[data-ui-surfaces="vintage"] .console :is(.panel--section, .panel--chassis, .panel--module) {
+  background-image: url('../../assets/vintage/grain.svg'), linear-gradient(150deg, #ffffff08, #00000024 85%);
+  background-size: 160px 160px, auto;
+  box-shadow: 0 0 0 2px #090a09, inset 0 1px 1px #c8bf9c22, inset 0 -2px 2px #0005;
+}
+[data-ui-surfaces="vintage"] .console .panel > .panel__head {
+  background: url('../../assets/vintage/grain.svg') 0 0 / 160px 160px, linear-gradient(var(--vt-strip-a), var(--vt-strip-b));
+  border-bottom: 1px solid var(--vt-strip-edge);
+  border-radius: 4px 4px 0 0;
+  box-shadow: inset 0 1px 0 #ffffff26;
+}
+[data-ui-surfaces="vintage"] .console .panel > .panel__head .panel__title { color: var(--vt-ink); text-shadow: 0 1px #1c0a08; letter-spacing: .1em; }
+/* Las secciones del SYNTH (fieldset): título en franja pequeña. */
+[data-ui-surfaces="vintage"] .console .view--synth-rack .group > legend {
+  width: fit-content; padding: 1px 7px; border-radius: 3px; color: var(--vt-ink);
+  background: linear-gradient(var(--vt-strip-a), var(--vt-strip-b)); box-shadow: inset 0 1px 0 #ffffff26, 0 1px 0 #000;
+}
+
+/* ───────────── KNOBS: perilla estriada con escala impresa ───────────── */
+/* Fuera: arco de valor, anillos LED y tapa moderna. Se conservan los arcos de modulación. */
+[data-ui-knobs="vintage"] .console :is(.knob__track, .knob__arc, .knob__halo, .knob__segs, .knob__ring, .knob__metal, .knob__sheen, .knob__pointer) { display: none; }
+[data-ui-knobs="vintage"] .console .knob__scale { display: inline; fill: none; stroke: #d7cfbc; stroke-width: 1.3; opacity: .85; }
+[data-ui-knobs="vintage"] .console .knob__rim { display: inline; r: 26.6px; fill: url(#knob-v-rim); stroke: #0b0c0b; stroke-width: 1; }
+[data-ui-knobs="vintage"] .console .knob__skirt { r: 25.6px; fill: #1a1b19; stroke: none; }
+[data-ui-knobs="vintage"] .console .knob__grip { display: inline; stroke: #050605; stroke-width: 1.3; opacity: .85; }
+[data-ui-knobs="vintage"] .console .knob__cap,
+[data-ui-knobs="vintage"] .console .knob:first-child .knob__cap,
+[data-ui-knobs="vintage"] .console .knobs > .knob:first-child .knob__cap { r: 21.5px; fill: url(#knob-v-face); stroke: #151615; stroke-width: 1; }
+[data-ui-knobs="vintage"] .console .knob__notch { display: inline; stroke: var(--vt-ivory); stroke-width: 3.2; stroke-linecap: round; }
+[data-ui-knobs="vintage"] .console .knob__svg { filter: drop-shadow(0 2px 1.5px #000a); }
+/* La tapa clara del parámetro principal (v51) no existe en el hardware vintage. */
+[data-ui-knobs="vintage"] .console :is(.knobs > .knob:first-child, .head-vol .knob) .knob__metal { display: none; }
+/* Encoder: los knobs grandes (MASTER, rueda de datos) llevan tapa metálica y aro de acento. */
+[data-ui-knobs="vintage"] .console :is(.knob--lg, .head-vol .knob) .knob__rim { fill: #272825; stroke: var(--vt-strip-a); stroke-width: 2.4; }
+[data-ui-knobs="vintage"] .console :is(.knob--lg, .head-vol .knob) .knob__grip { display: none; }
+[data-ui-knobs="vintage"] .console :is(.knob--lg, .head-vol .knob) .knob__cap { fill: url(#knob-v-metal); stroke: #0b0b0b; }
+[data-ui-knobs="vintage"] .console :is(.knob--lg, .head-vol .knob) .knob__notch { stroke: #1b1c1a; }
+
+/* ───────────── FADERS: tapa metálica y escala lateral (las drawbars no cambian) ───────────── */
+[data-ui-faders="vintage"] .console .fader--ladder .fader__body,
+[data-ui-faders="vintage"] .console .view--synth-rack .env-faders .fader--ladder .fader__body {
+  position: relative; background: linear-gradient(90deg, #1113, #0000 25%, #0002); border-color: #00000080;
+}
+[data-ui-faders="vintage"] .console .fader--ladder .fader__body::before {
+  content: ""; position: absolute; left: 3px; top: 8px; bottom: 8px; width: 7px; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, #c4bca6 0 1px, transparent 1px 10%);
+  opacity: .75;
+}
+[data-ui-faders="vintage"] .console .fader--ladder .fader__track,
+[data-ui-faders="vintage"] .console .view--synth-rack .env-faders .fader--ladder .fader__track {
+  width: 6px; border-radius: 2px; background: #070807; box-shadow: 1px 0 #6e6d60, inset 1px 0 #000;
+}
+[data-ui-faders="vintage"] .console .fader--ladder .fader__fill,
+[data-ui-faders="vintage"] .console .view--synth-rack .env-faders .fader--ladder .fader__fill { opacity: 0; }
+[data-ui-faders="vintage"] .console .fader--ladder .fader__cap,
+[data-ui-faders="vintage"] .console .view--synth-rack .env-faders .fader--ladder .fader__cap {
+  left: -13px; right: -13px; height: 20px; border: 0; border-radius: 2px;
+  background: url('../../assets/vintage/fader-cap.svg') center / 100% 100% no-repeat;
+  box-shadow: 0 3px 3px #000b;
+}
+[data-ui-faders="vintage"] .console .fader--ladder .fader__cap::after,
+[data-ui-faders="vintage"] .console .view--synth-rack .env-faders .fader--ladder .fader__cap::after {
+  left: 3px; right: 3px; height: 1px; background: var(--vt-ivory); box-shadow: none; opacity: .8;
+}
+
+/* ───────────── BOTONES · LEDS: teclas de plástico y lámparas ───────────── */
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn),
+[data-ui-buttons="vintage"] .console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn),
+[data-ui-buttons="vintage"] .console :is(.segmented__item, .led-switch, .rubber) {
+  border: 1px solid #090a09; border-radius: 3px;
+  background: linear-gradient(#51524c 0%, #353631 12%, #252622 50%, #191a18 52%, #292a27 88%, #141513 100%);
+  box-shadow: 0 2px 2px #000b, 0 0 0 1px #68645a55, inset 0 1px 1px #d2c9b544, inset 0 -2px #060706;
+  color: var(--vt-ink); text-shadow: 0 1px #000;
+}
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn) .hwbtn__cap { background: none; box-shadow: none; border: 0; }
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn):active:not(:disabled),
+[data-ui-buttons="vintage"] .console :is(.btn:not(.hwbtn):not(.btn--ghost), .icon-btn):active:not(:disabled),
+[data-ui-buttons="vintage"] .console :is(.segmented__item, .led-switch, .rubber):active:not(:disabled) {
+  transform: translateY(1px); box-shadow: inset 0 2px 4px #000, 0 0 0 1px #68645a66;
+}
+/* Encendida: la tecla entera es una lámpara ámbar. */
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active,
+[data-ui-buttons="vintage"] .console .btn:not(.hwbtn).is-active,
+[data-ui-buttons="vintage"] .console :is(.segmented__item, .led-switch, .rubber).is-active,
+[data-ui-buttons="vintage"] .console .led-switch.is-on {
+  color: var(--vt-lamp-ink); text-shadow: 0 1px #fff5;
+  background: radial-gradient(ellipse at 50% 48%, var(--vt-lamp-hi) 0%, var(--vt-lamp) 38%, var(--vt-lamp-lo) 80%);
+  border-color: var(--vt-lamp-edge);
+  box-shadow: 0 0 0 1px var(--vt-lamp-edge), 0 0 9px var(--vt-lamp-glow), inset 0 0 4px var(--vt-lamp-core), inset 0 1px var(--vt-lamp-shine);
+}
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active .hwbtn__label { color: var(--vt-lamp-ink); text-shadow: 0 1px #fff5; }
+/* Teclas de programa: la activa se enciende como en un panel de memorias. */
+[data-ui-buttons="vintage"] .console .view--main .pads .pad {
+  background: linear-gradient(#3e3f3a 0%, #2a2b27 14%, #1e1f1c 52%, #262723 90%, #121311 100%);
+  border: 1px solid #090a09; box-shadow: 0 2px 2px #000b, 0 0 0 1px #68645a44, inset 0 1px 1px #d2c9b533;
+}
+[data-ui-buttons="vintage"] .console .view--main .pad.is-active {
+  background: radial-gradient(ellipse at 50% 45%, var(--vt-lamp-hi) 0%, var(--vt-lamp) 40%, var(--vt-lamp-lo) 85%);
+  box-shadow: 0 0 0 1px var(--vt-lamp-edge), 0 0 12px var(--vt-lamp-glow), inset 0 0 5px var(--vt-lamp-core);
+}
+[data-ui-buttons="vintage"] .console .view--main .pad.is-active :is(.pad__number, .pad__name),
+[data-ui-buttons="vintage"] .console .view--main .pad-cell:has(.pad.is-active) .pad__name { color: var(--vt-lamp-ink); text-shadow: 0 1px #fff5; }
+[data-ui-buttons="vintage"] .console .view--main .pad.is-active::after { background: var(--vt-lamp-ink); box-shadow: none; opacity: .25; }
+/* LEDs de lámpara. */
+[data-ui-buttons="vintage"] .console .led {
+  border-radius: 50%; border: 1px solid #0a0b0a;
+  background: radial-gradient(circle at 35% 28%, #6a6257, #252522 55%, #141512);
+  box-shadow: 0 0 0 1px #91887855, inset 0 1px 1px #0008;
+}
+[data-ui-buttons="vintage"] .console .led.is-on {
+  background: radial-gradient(circle at 40% 35%, var(--vt-lamp-hi), var(--led) 48%, color-mix(in srgb, var(--led) 55%, #000));
+  box-shadow: 0 0 5px var(--led), 0 0 0 1px #7b6547, inset 0 1px 1px #fff8;
+}
+
+/* ───────────── PANTALLAS: 7 segmentos y rejilla de barrido ───────────── */
+.seg7__digits { display: none; }
+[data-ui-displays="vintage"] .seg7__text { display: none; }
+[data-ui-displays="vintage"] .seg7__digits { display: inline-flex; align-items: center; gap: .14em; vertical-align: middle; }
+.seg7__digit { position: relative; display: inline-block; flex: none; width: .62em; height: 1.05em; }
+.seg7__s { position: absolute; background: currentColor; opacity: .1; border-radius: 1px; }
+.seg7__s.is-on { opacity: 1; filter: drop-shadow(0 0 2px currentColor); }
+.seg7__s--a, .seg7__s--g, .seg7__s--d { left: 14%; width: 72%; height: 11%; clip-path: polygon(12% 0, 88% 0, 100% 50%, 88% 100%, 12% 100%, 0 50%); }
+.seg7__s--a { top: 0; } .seg7__s--g { top: 44.5%; } .seg7__s--d { bottom: 0; }
+.seg7__s--b, .seg7__s--c, .seg7__s--e, .seg7__s--f { width: 17%; height: 43%; clip-path: polygon(50% 0, 100% 12%, 100% 88%, 50% 100%, 0 88%, 0 12%); }
+.seg7__s--b, .seg7__s--c { right: 0; } .seg7__s--e, .seg7__s--f { left: 0; }
+.seg7__s--b, .seg7__s--f { top: 5%; } .seg7__s--c, .seg7__s--e { bottom: 5%; }
+/* Número de programa en el LCD de PERFORM. */
+[data-ui-displays="vintage"] .console .program-lcd__slot .seg7--program .seg7__digits { font-size: 1.9em; margin-left: .25em; color: var(--lcd-ink); }
+/* Rejilla de barrido y bisel doble sobre las pantallas. */
+[data-ui-displays="vintage"] .console .view :is(.lcd, .synth-screen, .eq-screen) {
+  box-shadow: 0 0 0 1px #6a6a5c, 0 0 0 3px #050706, inset 0 2px 7px #000, inset 0 0 16px #0009;
+}
+[data-ui-displays="vintage"] .console .view .lcd::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit;
+  background: repeating-linear-gradient(0deg, #0002 0 1px, transparent 1px 3px), linear-gradient(135deg, #d9ffe00c, transparent 45%);
+}
+/* Selectores con texto de pantalla. */
+[data-ui-displays="vintage"] .console select.select {
+  background-color: #0b130e; color: #a2efae; border-color: #777367; box-shadow: inset 0 2px 3px #000;
+  font-family: var(--display); letter-spacing: .02em;
+}
+
+/* ───────────── MEDIDORES: segmentos LED ───────────── */
+[data-ui-meters="vintage"] .console :is(.level-meter__fill, .meter__fill) {
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
+  filter: saturate(1.2) drop-shadow(0 0 2px #7ee95c55);
+}
+[data-ui-meters="vintage"] .console .level-meter--vertical .level-meter__fill {
+  -webkit-mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 5px);
+  mask: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 5px);
+}
+[data-ui-meters="vintage"] .console :is(.level-meter__track, .meter__bar) {
+  background: repeating-linear-gradient(90deg, #292d24 0 4px, #090b09 4px 6px);
+  box-shadow: inset 0 1px 2px #000, 0 0 0 1px #676355;
+}
+[data-ui-meters="vintage"] .console .level-meter--vertical .level-meter__track {
+  background: repeating-linear-gradient(0deg, #292d24 0 3px, #090b09 3px 5px);
+}
+
+/* ───────────── TECLADO: marfil y negras biseladas ───────────── */
+[data-ui-keyboard="vintage"] .console .keyboard { background: #090a09; box-shadow: inset 0 3px 7px #000; }
+[data-ui-keyboard="vintage"] .console .key--white {
+  background: linear-gradient(#a9a18e, #f1e9d5 24%, #f6efdd 92%, #c6bda7);
+  border: 1px solid #171714; border-top: 0;
+  box-shadow: inset 1px 0 #fff8, inset -1px 0 #0003;
+}
+[data-ui-keyboard="vintage"] .console .key--black {
+  background: linear-gradient(90deg, #101110, #44443d 15%, #252621 23%, #161714 80%, #090a09);
+  border: 1px solid #080908; border-top: 0;
+  box-shadow: 0 3px 2px #000a, inset 0 -5px #0c0d0c;
+}
+[data-ui-keyboard="vintage"] .console .key--white.is-down { background: linear-gradient(#8a8374, #b3a992); box-shadow: inset 0 3px 5px #0009, inset 0 -3px 0 color-mix(in srgb, var(--vt-lamp) 75%, transparent); }
+[data-ui-keyboard="vintage"] .console .key--black.is-down { background: #4b463a; box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--vt-lamp) 75%, transparent); }
+[data-ui-keyboard="vintage"] .console .key--white.is-sustained { background: linear-gradient(#a89a76, #e9d9a8); }
+[data-ui-keyboard="vintage"] .console .key--black.is-sustained { background: #5b5230; }
+[data-ui-keyboard="vintage"] .console .key__label { color: #6b6455; }
+
+/* ───────────── AJUSTES › ESTILO DE INTERFAZ ───────────── */
+.cfg-style__parts { display: grid; gap: 6px; }
+.cfg-style__part { display: grid; grid-template-columns: 112px auto minmax(0, 1fr); align-items: center; gap: 4px 10px; }
+.cfg-style__name { font: 700 10.5px/1.2 var(--font); letter-spacing: .1em; color: var(--label, #c7ccd2); }
+.cfg-style__part .hint { min-width: 0; }

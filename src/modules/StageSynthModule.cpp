@@ -258,6 +258,7 @@ void SingleSynthLayer::init(float sr) {
     mt32AppliedRevision = ~0u;
     mt32BufferR.assign(8192, 0.0f);
     heldKeys.reserve(128);                 // the audio thread never grows it
+    engineKeys.reserve(256);
     // v38: STRING delay lines and COMB filter lines, allocated once per voice.
     for (auto& v : voices) {
         for (auto& o : v.slot) o.str.assign(4096, 0.f);
@@ -336,6 +337,7 @@ void SingleSynthLayer::releaseAll() {
     if (cfg.synthesisType == 6 && cfg.d50Native) { if (d50) d50->allNotesOff(); }
     else if (cfg.synthesisType == 6 && mt32) mt32->allNotesOff();
     heldKeys.clear();
+    engineKeys.clear();
     for (auto& v : voices) {
         if (!v.active) continue;
         v.keyHeld = false;
@@ -343,6 +345,13 @@ void SingleSynthLayer::releaseAll() {
         releaseVoice(v);
         v.fastRelease = true;
     }
+}
+
+void SingleSynthLayer::silenceEngines() {
+    if (dx7) dx7->killAll();
+    if (d50) d50->allNotesOff();
+    if (mt32) mt32->allNotesOff();
+    engineKeys.clear();
 }
 
 void SingleSynthLayer::releaseVoice(SynthPolyVoice& v) {
@@ -357,17 +366,20 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
             // A patch loaded since the last render is applied first: otherwise the engine is
             // still unconfigured (the note is dropped) or plays the previous patch.
             d50->setPatch(cfg.d50Patch, cfg.d50Serial, cfg.d50Revision);
-            d50->noteOn(std::clamp(playedKey + cfg.octave * 12 + cfg.semitones, 0, 127), velocity);
+            d50->setPolyphony(d50Polyphony);
+            const int note = std::clamp(playedKey + cfg.octave * 12 + cfg.semitones, 0, 127);
+            d50->noteOn(note, velocity);
             voices[0].active = true; voices[0].keyHeld = true; voices[0].rawKey = rawKey; voices[0].playedKey = playedKey;
-            heldKeys.push_back({rawKey, playedKey, velocity});
+            if (engineKeys.size() < engineKeys.capacity()) engineKeys.push_back({rawKey, note});
         }
         return;
     }
     if (cfg.synthesisType == 6) {                    // MT-32: the emulation owns its voices
         if (mt32) {
-            mt32->noteOn(std::clamp(playedKey + cfg.octave * 12 + cfg.semitones, 0, 127), velocity);
+            const int note = std::clamp(playedKey + cfg.octave * 12 + cfg.semitones, 0, 127);
+            mt32->noteOn(note, velocity);
             voices[0].active = true; voices[0].keyHeld = true; voices[0].rawKey = rawKey; voices[0].playedKey = playedKey;
-            heldKeys.push_back({rawKey, playedKey, velocity});
+            if (engineKeys.size() < engineKeys.capacity()) engineKeys.push_back({rawKey, note});
         }
         return;
     }
@@ -426,6 +438,13 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
                 v.stage=1; v.fStage=1;
                 for (auto& s : v.opStage) s = 1;
                 if (transient) { v.transEnv = 1.f; v.transPhase = 0.0; }
+            }
+            // v59 DX7: msfa plays the note, so it must hear the new key too (it kept the old pitch).
+            // MONO restarts the note; LEGATO moves it without restarting its envelopes.
+            if (cfg.synthesisType == 5 && dx7) {
+                const int slot = int(&v - voices.data());
+                if (voiceMode == 1) dx7->noteOn(slot, dx7MidiNote(cfg, playedKey), velocity);
+                else dx7->legato(slot, dx7MidiNote(cfg, playedKey), velocity);
             }
             reused=true;
         }
@@ -579,8 +598,8 @@ void SingleSynthLayer::noteOn(int rawKey, int playedKey, int velocity) {
 void SingleSynthLayer::noteOff(int rawKey, bool pedalDown) {
     if (cfg.synthesisType == 6 && cfg.d50Native) {
         if (d50) {
-            for (auto it = heldKeys.begin(); it != heldKeys.end();) {
-                if ((*it)[0] == rawKey) { d50->noteOff(std::clamp((*it)[1] + cfg.octave * 12 + cfg.semitones, 0, 127)); it = heldKeys.erase(it); }
+            for (auto it = engineKeys.begin(); it != engineKeys.end();) {
+                if ((*it)[0] == rawKey) { d50->noteOff((*it)[1]); it = engineKeys.erase(it); }
                 else ++it;
             }
         }
@@ -589,8 +608,8 @@ void SingleSynthLayer::noteOff(int rawKey, bool pedalDown) {
     }
     if (cfg.synthesisType == 6) {
         if (mt32) {
-            for (auto it = heldKeys.begin(); it != heldKeys.end();) {
-                if ((*it)[0] == rawKey) { mt32->noteOff(std::clamp((*it)[1] + cfg.octave * 12 + cfg.semitones, 0, 127)); it = heldKeys.erase(it); }
+            for (auto it = engineKeys.begin(); it != engineKeys.end();) {
+                if ((*it)[0] == rawKey) { mt32->noteOff((*it)[1]); it = engineKeys.erase(it); }
                 else ++it;
             }
         }
@@ -766,6 +785,13 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
                                    float macroCutoff, const std::vector<Wavetable>& wtBank,
                                    SynthLFO* lfos, const SynthEnvelope* /*envs*/) {
     const SynthLayerConfig& cfg = runCfg;   // v32.3: knob values + global modulation
+    d50Sounding = 0;
+    // v59: a layer that leaves DX7 drops the notes msfa still holds (they would sound again,
+    // with no key to release them, when the layer comes back to DX7).
+    if (cfg.synthesisType != dx7EngineType) {
+        if (dx7EngineType == 5 && dx7) dx7->killAll();
+        dx7EngineType = cfg.synthesisType;
+    }
     if ((!cfg.enabled && !renderWhileDisabled) || cfg.volume <= 0.001f) return;
     if (cfg.synthesisType == 6 && cfg.d50Native) {
         // ---- v45 D-50 (PicoFaceD5): the whole patch, Upper + Lower, chorus and reverb.
@@ -775,6 +801,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
             return;
         }
         d->setPatch(cfg.d50Patch, cfg.d50Serial, cfg.d50Revision);
+        d->setPolyphony(d50Polyphony);                 // v54: as many notes as the configured voices allow
         d->setBend(performancePitchBend, performanceTuneSemis + cfg.detuneCents * .01f);   // v47: the patch's bender range
         d->setModWheel(std::clamp(performanceModWheel, 0.f, 1.f));
         d->setAftertouch(performanceAftertouch);
@@ -786,6 +813,7 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
         const float gl = gain * std::min(1.f, 1.f - pan), gr = gain * std::min(1.f, 1.f + pan);
         for (unsigned int n = 0; n < numFrames; ++n) { mixL[n] += dx7Buffer[n] * gl; mixR[n] += mt32BufferR[n] * gr; }
         voices[0].active = d->active();               // one slot stands for the whole patch
+        d50Sounding = d->voicesSounding();
         return;
     }
     if (cfg.synthesisType == 6) {
@@ -821,7 +849,9 @@ void SingleSynthLayer::renderLayer(float* mixL, float* mixR, unsigned int numFra
         dx7->setControllers(performancePitchBendSemis, wheelNow, cfg.detuneCents);
         for (size_t i = 0; i < voices.size(); ++i) {
             auto& v = voices[i];
-            if (!v.active) continue;
+            // v59: a slot the layer no longer owns may not keep a key down inside msfa (it would
+            // drone with nothing left to release it): its note goes to its release.
+            if (!v.active) { dx7->noteOff(int(i)); continue; }
             if (v.stage == 4 || (!v.keyHeld && !v.sustained)) dx7->noteOff(int(i));
             if (!dx7->playing(int(i))) { v.active = false; v.stage = 0; }
         }
@@ -2224,10 +2254,11 @@ void StageSynthModule::noteOn(int rawKey, int playedKey, int velocity, unsigned 
         layer.glideEnabled = synthVoiceMaster ? synthPortamentoEnabled : c.portamentoEnabled;
         layer.glideMode = synthVoiceMaster ? synthGlideMode : c.glideMode;
         layer.slideSemis = synthVoiceMaster ? synthSlide : c.slide;
-        if (layer.voiceMode != 0) {
+        // v59: D-50 / MT-32 play their own key modes (WHOLE, DUAL, SPLIT, solo): no MONO stack here.
+        if (layer.voiceMode != 0 && c.synthesisType != 6) {
             auto& held=layer.heldKeys;
             held.erase(std::remove_if(held.begin(),held.end(),[rawKey](const auto& n){return n[0]==rawKey;}),held.end());
-            held.push_back({rawKey,playedKey,velocity});
+            if (held.size() < held.capacity()) held.push_back({rawKey,playedKey,velocity});
         }
         layer.noteOn(rawKey, std::clamp(playedKey+c.keyTranspose,0,127), velocity);
     }
@@ -2237,7 +2268,7 @@ void StageSynthModule::noteOff(int rawKey, bool pedalDown, unsigned layerMask) {
     for (size_t index=0;index<layers.size();++index) {
         if (!(layerMask & (1u << index))) continue;              // v33: only the layers the note went to
         auto& layer=layers[index];
-        if (layer.voiceMode!=0) {
+        if (layer.voiceMode!=0 && layer.cfg.synthesisType != 6) {
             auto& held=layer.heldKeys;
             const bool wasCurrent=!held.empty() && held.back()[0]==rawKey;
             held.erase(std::remove_if(held.begin(),held.end(),[rawKey](const auto& n){return n[0]==rawKey;}),held.end());
@@ -2353,6 +2384,7 @@ void StageSynthModule::render(float* outInterleavedStereo, unsigned int numFrame
         // v32: a smaller shared budget only limits NEW notes; sounding voices above
         // it finish naturally (cutting them was an audible click).
         layers[layer].voiceLimit=permitted;
+        layers[layer].d50Polyphony=std::clamp(d50PolyphonyPerLayer,1,SYNTH_MAX_VOICES_PER_LAYER);
         const auto& item=layers[layer];
         // Layer ON/OFF fades in 10 ms; once silent, its voices are released.
         const float gateTarget = item.cfg.enabled ? 1.f : 0.f;
@@ -2360,6 +2392,8 @@ void StageSynthModule::render(float* outInterleavedStereo, unsigned int numFrame
         if (gateTarget <= 0.f && gate <= 1e-5f) {
             gate = 0.f;
             layers[layer].renderWhileDisabled = false;
+            if (std::any_of(layers[layer].voices.begin(), layers[layer].voices.end(), [](const SynthPolyVoice& v) { return v.active; }))
+                layers[layer].silenceEngines();                       // v59: no note left held inside DX7 / D-50
             for (auto& v : layers[layer].voices) if (v.active) { v.active = false; v.keyHeld = false; v.sustained = false; }
             continue;
         }
@@ -2482,7 +2516,10 @@ void StageSynthModule::render(float* outInterleavedStereo, unsigned int numFrame
     }
     if (!synthEnabled && masterSmooth_ < 1e-6f) {
         masterSmooth_ = 0.f;
-        for (auto& l : layers) for (auto& v : l.voices) if (v.active) { v.active = false; v.keyHeld = false; v.sustained = false; }
+        for (auto& l : layers) {
+            if (std::any_of(l.voices.begin(), l.voices.end(), [](const SynthPolyVoice& v) { return v.active; })) l.silenceEngines();
+            for (auto& v : l.voices) if (v.active) { v.active = false; v.keyHeld = false; v.sustained = false; }
+        }
     }
 }
 

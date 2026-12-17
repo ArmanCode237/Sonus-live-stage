@@ -1518,6 +1518,9 @@ void StagePianoEngine::render(float* outInterleavedStereo, unsigned int numFrame
     const int synthPool=std::max(floorSynth,ceiling-usedPiano-usedOrgan);
     multiSynth_.voiceLimitPerLayer=std::clamp(synthPool/std::max(1,synthLayersOn),1,SYNTH_MAX_VOICES_PER_LAYER);
     for(auto& layer:multiSynth_.layers)layer.voiceLimit=multiSynth_.voiceLimitPerLayer;
+    // v54 D-50: its polyphony follows the configured voices (not the per-block budget, which moves with
+    // what the piano is playing): 128 voices and one synth layer on = 32 notes, the most a layer holds.
+    multiSynth_.d50PolyphonyPerLayer=std::clamp(ceiling/std::max(1,synthLayersOn),1,SYNTH_MAX_VOICES_PER_LAYER);
 
     for(int layer=0;layer<PIANO_LAYER_COUNT;++layer)
         if(!pianoMonoMode_[layer].load(std::memory_order_relaxed))monoHeldKeys_[layer].clear();

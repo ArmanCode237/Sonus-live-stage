@@ -590,3 +590,48 @@
 .console .view--synth-rack .srk-sound .filter-block > .group { margin: 0; min-width: 0; }
 .console .view--synth-rack .srk-sound .filter-block .hint { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 9px; line-height: 1.25; }
 
+/* ═════════════ v54 · DX7 y D-50 ocupan la página ═════════════
+   La página del editor es un contenedor de tamaño: campos, etiquetas y separaciones crecen con
+   su alto (cqh) desde los tamaños de v48 (mínimos) hasta un tope, y el cuerpo del D-50 se estira
+   hasta abajo en lugar de dejar una franja vacía. */
+.console .view--synth-rack .srk-page:is(.srk-page--edit, .srk-page--src):has(> .d50e, > .dx7-page) { container: srk-editor / size; }
+.console .view--synth-rack :is(.d50e, .dx7-page) {
+  --ed-field: clamp(18px, 4.7cqh, 30px);
+  --ed-input: clamp(10.5px, 2.45cqh, 14px);
+  --ed-label: clamp(8px, 1.85cqh, 11px);
+  --ed-gap: clamp(3px, 1.05cqh, 8px);
+}
+.console .view--synth-rack :is(.d50e, .dx7-page) .dx7e-field__input { min-height: var(--ed-field); height: var(--ed-field); font-size: var(--ed-input); }
+.console .view--synth-rack :is(.d50e, .dx7-page) :is(.dx7e-field__label, .d50e__lfo-name, .d50e__sub) { font-size: var(--ed-label); }
+.console .view--synth-rack :is(.d50e, .dx7-page) .dx7e-field__text { font-size: calc(var(--ed-label) * .95); }
+.console .view--synth-rack :is(.d50e, .dx7-page) :is(.dx7e__grid, .dx7e__eg, .d50e__eg) { gap: calc(var(--ed-gap) * .8) calc(var(--ed-gap) + 1px); }
+.console .view--synth-rack .d50e .d50e__lfo { gap: calc(var(--ed-gap) * .6) 3px; grid-template-columns: 26px repeat(4, minmax(0, 1fr)); }   /* the selects need the width */
+/* Selects keep v48's 10px text: their arrow leaves little room in the narrow columns. */
+.console .view--synth-rack .d50e .d50e-enum .dx7e-field__input { font-size: 10px; }
+
+/* D-50: patch · tabs · body (the warning, when there is one, goes first) — the body takes the rest. */
+.console .view--synth-rack .d50e { display: flex; flex-direction: column; gap: var(--ed-gap); }
+.console .view--synth-rack .d50e > .d50e__body { flex: 1 1 auto; min-height: 0; gap: calc(var(--ed-gap) + 2px); }
+.console .view--synth-rack .d50e__patch { gap: calc(var(--ed-gap) * .8) calc(var(--ed-gap) + 2px); padding: calc(var(--ed-gap) + 2px) 10px; }
+.console .view--synth-rack .d50e__block { gap: var(--ed-gap); padding-inline: 8px; padding-bottom: 8px; overflow: hidden; }
+/* The rows of a block share its height: the free space goes between them, not under the last. */
+.console .view--synth-rack .d50e__block { justify-content: space-between; }
+.console .view--synth-rack .d50e__block > .d50e__sub { margin-top: var(--ed-gap); }
+.console .view--synth-rack .d50e__sel .tabs__tab { min-height: calc(var(--ed-field) + 4px); font-size: calc(var(--ed-input) * .98); }
+
+/* DX7: the operators take the height left by rows 1 and 2; their rows spread the same way. */
+/* The DX7 already filled 16:9 at v48 sizes: it grows far less (taller screens only). */
+.console .view--synth-rack .dx7-page {
+  --ed-field: clamp(18px, 3.25cqh, 24px); --ed-input: clamp(10.5px, 1.95cqh, 12.5px);
+  --ed-label: clamp(8px, 1.5cqh, 9.5px); --ed-gap: clamp(3px, .6cqh, 6px);
+  gap: calc(var(--ed-gap) + 3px);
+}
+.console .view--synth-rack .dx7-page .dx7e__ops { gap: calc(var(--ed-gap) + 3px); align-content: stretch; }
+.console .view--synth-rack .dx7-page .dx7e__op { gap: max(2px, calc(var(--ed-gap) * .6)); padding-bottom: 4px; justify-content: space-between; overflow: hidden; }
+.console .view--synth-rack .dx7-page .dx7e__op .knob__label { font-size: var(--ed-label); }
+/* 16:10 and squarer pages: the algorithm row wraps onto two lines, so the operators tighten up. */
+@container srk-editor (max-aspect-ratio: 1.76) {
+  .console .view--synth-rack .dx7-page .dx7e__op.group { padding-top: 14px; padding-bottom: 1px; gap: 1px; }
+  .console .view--synth-rack .dx7-page .dx7e__op.group > legend { top: 2px; }
+}
+

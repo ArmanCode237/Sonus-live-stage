@@ -140,7 +140,7 @@ Sin `!important`. Una regla nueva va en la hoja de su capa, en una sección come
 - **Sin scroll:** cada página es una rejilla que reparte el alto disponible. Las pantallas (OSC, FILTER, LFO, envolventes) se estiran y los controles quedan con su tamaño. Los contenedores flexibles usan `flex: 1 1 0` y filas `minmax(0, 1fr)` para que la altura sea definida (con `auto`, las filas «auto» se estiran).
 - **Escala propia del SYNTH:** se fija con tokens locales (`--knob-sm: 30px`, `--ctl-h: 24px`) y tamaños de letra. El aspecto (colores, bordes, LED) sigue viniendo de `controls.css`.
 - `layout-audit.mjs` comprueba en cada página del SYNTH que `scrollHeight ≤ clientHeight`.
-- Las reglas `.view--synth-studio` de `studio-redesign.css` ya no se aplican (la vista usa `.view--synth-rack`).
+- v55: el layout antiguo `.view--synth-studio` se eliminó de `studio-redesign.css`; el archivo solo conserva la paleta `--studio-*`, retoques del shell y `.studio-tab__icon`.
 
 ## 7c. Controles unificados (`styles/controls.css`, v43)
 
@@ -149,7 +149,7 @@ Una sola definición visual para knobs, botones (`.btn`, `.hwbtn`, `.icon-btn`),
 - Tokens: `--ctl-bg`, `--ctl-raised`, `--ctl-hover`, `--ctl-edge`, `--ctl-edge-hi`, `--ctl-text`, `--ctl-muted`, `--ctl-accent`, `--ctl-track`, `--ctl-led-off`, `--ctl-radius` (4 px), `--ctl-h` (28 px) y `--ctl-on` (= `--stage` → `--section-accent` → acento).
 - Las texturas de aluminio se anulan en los tokens (`--alu-*: none`): todos los paneles quedan planos.
 - Especificidad: `.console :is(.btn.hwbtn, .view--main .btn.hwbtn)` iguala el peso de `stage-buttons.css` y gana por orden. Sin `!important`.
-- Una vista no redefine el aspecto de un control: solo su tamaño (por ejemplo, `studio-redesign.css` conserva alturas y tipografía del SYNTH).
+- Una vista no redefine el aspecto de un control: solo su tamaño (las alturas y tipografía del SYNTH viven en `synth-rack.css`).
 
 ## 7d. Acabado de instrumento (`styles/instrument-v49.css`, v49)
 
@@ -186,6 +186,32 @@ Se carga después de 7d y cambia el lenguaje a «sintetizador real»:
 - Varilla cromada de 4 px; tapa *tip* de altura `--db-cap` (30 px / 20 px), sin borde, con brillo lateral (`::before`) y línea grabada (`::after`).
 - Escala 0-8: 7.5 px mono, activos `#ffffff8c`, nivel actual en `--ctl-accent`.
 - Cambiar la altura de la tapa solo con `--db-cap`: la posición en `FaderView` depende de ella.
+
+### 7h. Buscador y editores escalables (v54)
+
+- **Buscador**: rejilla `head / quick / nav list insp / foot` (228px | 1fr | 300px), compacta con container queries a 1280 y 1080. Las filas usan `--sb-row-cols`. El inspector abre con un LCD (origen·número, categoría, nombre) y termina en `.sb__actions` fijo (◀ CARGAR ▶, azul de acento). Las categorías toman su tono de `catStyle`; no añadir colores sueltos.
+- **Editores DX7/D-50**: la página es contenedor `srk-editor` (`container-type: size`) y los tamaños salen de `--ed-field`, `--ed-input`, `--ed-label`, `--ed-gap` en `cqh` con `clamp()`. El DX7 usa una escala menor (6 operadores) y una regla `max-aspect-ratio: 1.76` para pantallas 16:10. Los `select` de enumeraciones se quedan en 10px para no cortar texto.
+
+### 7i. Pantallas unificadas (`styles/lcd-v55.css`, v55)
+
+- Todas las pantallas comparten el mismo panel oscuro con matices verde oscuro y trazo verde claro: `.lcd` (programa, patch, banco, DX7), `.synth-screen` (osciloscopio, filtro, LFO), `.env-graph`, `.eq-screen`, `.tempo__lcd` y `.sb__lcd` del buscador. Se carga la última.
+- Los colores salen de `--lcd-back-hi/--lcd-back/--lcd-back-lo` (cristal) y `--lcd-ink/--lcd-ink-2/--lcd-ink-dim/--lcd-ink-faint/--lcd-fill` (tinta). Dentro del panel se redefinen `--oled-*`, `--stage` y `--eq-*`, así las gráficas existentes (SVG y canvas) toman la tinta sin tocar sus componentes. Para otro color de pantalla se cambian solo esas variables.
+- Las gráficas son vectoriales: trazo verde claro con un brillo suave (`--lcd-shadow`, `--lcd-glow`). PERFORM conserva su alfabeto de píxeles (`PixelText`).
+- Una pantalla apagada (`.synth-screen.is-off`) se atenúa con un filtro (gris oscuro), no con opacidad.
+- Nombres de programa/patch: `ui/FitText.tsx` reduce la letra (hasta 60 %, 70 % en los pads de PERFORM, que admiten 2 líneas) antes de recurrir a "…". `PixelText` ya escala su SVG al ancho disponible.
+
+### 7j. Estilo de interfaz: MODERNO / VINTAGE (`styles/vintage/`, v56–v57)
+
+- Es independiente del tema. El tema decide el color (STAGE rojo, STUDIO DARK azul); el estilo decide la forma de los controles.
+- Cada parte tiene su atributo en `<html>`: `data-ui-surfaces|knobs|faders|buttons|displays|meters|keyboard` = `modern` | `vintage`. Toda regla vintage empieza por `[data-ui-PARTE="vintage"] .console …`, así las partes se combinan libremente. Una regla nueva de un control debe seguir ese patrón si cambia su forma en VINTAGE.
+- Archivos (solo VINTAGE, se cargan los últimos): `styles/vintage/vintage-base.css` (forma de cada parte) y `styles/vintage/vintage-palette.css` (paleta propia). Las reglas que valen para los dos estilos no van ahí (p. ej. bancos de programas: `styles/programs-v56.css`).
+- Colores vintage: `--vt-strip-a/b` (franjas: rojas en STAGE, azul pizarra en STUDIO DARK), `--vt-lamp*` (lámpara de las teclas: VERDE en STAGE, ÁMBAR en STUDIO DARK; usar siempre estos tokens, nunca el hex), `--vt-lamp-*` (lámpara ámbar), `--vt-ivory`, `--vt-ink`.
+- Paleta vintage (v57–v58): **sin azules en botones**. Con BOTONES · LEDS vintage, los acentos (`--led`, `--accent-*`, `--ctl-accent`, `--studio-accent`…) pasan a verde en STAGE y a ámbar en STUDIO DARK; en ambos temas las superficies de control (`--ctl-*`, `--studio-deep/raised/line`), `--cyan`, `--section-accent` y `--focus-ring` dejan el gris azulado. Fondos y ambientación siguen al tema (STAGE rojo, STUDIO DARK azul pizarra). MODERNO no cambia.
+- Barra superior: cada `.instnav__link[data-section]` lleva su color en `--nav-c`. MODERNO en `styles/nav-colors-v58.css` (PERFORM = `--led`, PIANO ámbar, SYNTH cian, ORGAN violeta); VINTAGE en `vintage-palette.css` (PERFORM = `--vt-lamp`, PIANO marfil, SYNTH la otra lámpara, ORGAN rojo).
+- TRANSPOSE / OCTAVE SHIFT (`.stepper`) **no cambian en VINTAGE**: muestran el número normal (sin 7 segmentos) y `vintage-palette.css` les devuelve las variables del tema guardadas en `:root` como `--vt-keep-*`.
+- Knobs vintage: mismo SVG; se ocultan arco y anillos, se muestran `knob__scale`, `knob__rim`, `knob__grip` y la tapa `#knob-v-face`; los arcos de modulación se conservan. `.knob--lg` y `.head-vol` usan el encoder metálico (`#knob-v-metal`).
+- `SevenSeg` (solo el número de programa del LCD de PERFORM) pinta las dos formas (texto y segmentos) y el CSS muestra una según `data-ui-displays`; el texto queda como nombre accesible.
+- Acento de tema: `--accent-ui`, `--accent-soft-ui`, `--accent-rgb` (para `rgb(var(--accent-rgb) / α)`). No volver a escribir azules o rojos fijos en los controles.
 
 ## 8. Pendiente de consolidar
 

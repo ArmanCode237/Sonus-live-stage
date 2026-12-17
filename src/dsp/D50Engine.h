@@ -71,6 +71,13 @@ public:
     void setModWheel(float amount);            // 0..1
     void setAftertouch(float amount);          // 0..1, channel pressure
     void allNotesOff();
+    /** v54: notes each tone may hold (DUAL: one Upper + one Lower voice per note), 1..kMaxPolyphony.
+     *  The D-50 itself had 16 in WHOLE and 8 in the other key modes; here the layer's voice budget
+     *  (Settings > voices) sets it. A lower count only refuses new notes. */
+    void setPolyphony(int notes);
+    static constexpr int kMaxPolyphony = 32;
+    /** v54: voices sounding now (Upper + Lower), for the voice meter. */
+    int voicesSounding() const;
     bool active() const;
     /** Adds numFrames stereo frames into left / right at the host rate. */
     void render(float* left, float* right, unsigned numFrames);

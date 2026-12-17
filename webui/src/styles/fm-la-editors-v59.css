@@ -1,0 +1,24 @@
+/* v59 — Editores FM · DX7 y D-50: los recuadros de operador (OP 1–6, PITCH EG, LFO, datos globales) y los
+   bloques del D-50 (WG, TVF, TVA, TONE, efectos) llevan fondo GRIS neutro, para que los campos oscuros y
+   los botones resalten sobre ellos. Ambos temas y ambos estilos de interfaz. Solo presentación. */
+
+.console .view--synth-rack {
+  --edit-card: #2a2d32;
+  --edit-card-hi: #32363c;
+  --edit-card-edge: #474c54;
+}
+
+.console .view--synth-rack :is(.dx7e__op, .d50e__block).group,
+.console .view--synth-rack .dx7e__bottom > .group,
+.console .view--synth-rack .dx7e__global {
+  background: linear-gradient(180deg, var(--edit-card-hi), var(--edit-card) 42%);
+  border-color: var(--edit-card-edge);
+}
+/* Campos: el pozo oscuro sobre el gris. */
+.console .view--synth-rack :is(.dx7e__op, .d50e__block, .dx7e__bottom > .group, .dx7e__global) .dx7e-field__input {
+  background: #121417; border-color: #4f555e;
+}
+.console .view--synth-rack :is(.dx7e__op, .d50e__block, .dx7e__bottom > .group, .dx7e__global) :is(.dx7e-field__label, .d50e__sub, .d50e__lfo-name) {
+  color: #b9bfc7;
+}
+.console .view--synth-rack .d50e__sub { border-top-color: #4a4f57; }

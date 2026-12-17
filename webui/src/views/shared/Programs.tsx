@@ -2,15 +2,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { ProgramSlot } from '../../api/types';
-import { ORGAN_MODELS, PIANO_LAYER_COUNT, PROGRAM_SLOTS, SYNTH_LAYER_COUNT } from '../../data/constants';
+import { ORGAN_MODELS, PIANO_LAYER_COUNT, PROGRAM_BANK_SIZE, PROGRAM_SLOTS, SYNTH_LAYER_COUNT } from '../../data/constants';
 import { SYNTH_FACTORY } from '../../data/synthFactory';
 import { displayName, useFactoryMeta } from '../../store/synthFactory';
 import { useOrganPresetRef, useSynthPresetRef } from '../../store/synthUserPatch';
 import { useEngine } from '../../store/hooks';
-import { runAction } from '../../store/notify';
+import { notify, runAction } from '../../store/notify';
 import { Btn, Lcd, Panel, Row } from '../../ui/controls';
 import { Modal } from '../../ui/Modal';
 import { PixelText } from '../../ui/PixelText';
+import { FitText } from '../../ui/FitText';
+import { SevenSeg } from '../../ui/SevenSeg';
 import { cleanName } from './PianoLayers';
 import { mapAttrsFor, useMappings } from '../../store/mappings';
 
@@ -46,7 +48,7 @@ export function ProgramDisplay() {
   ].filter(Boolean) as { kind: 'piano' | 'synth' | 'organ'; type: string; text: string }[];
   return (
     <Lcd className="program-lcd">
-      <div className="lcd__bar"><span>PROGRAM {String(slot + 1).padStart(2, '0')}</span><span className="program-lcd__status">LIVE STAGE</span></div>
+      <div className="lcd__bar"><span className="program-lcd__slot">PROGRAM <SevenSeg text={String(slot + 1).padStart(2, '0')} className="seg7--program" /></span><span className="program-lcd__status">LIVE STAGE</span></div>
       <div className="program-lcd__name"><PixelText text={name || '—'} /></div>
       <div className="lcd__sep" />
       <div className="program-lcd__engines">
@@ -67,7 +69,8 @@ export function ProgramDisplay() {
 }
 
 export function ProgramPads() {
-  // Pads are mappable (programSlot01-08): a MIDI pad or footswitch recalls the program.
+  // Pads are mappable (programSlot01-16): a MIDI pad or footswitch recalls the program.
+  // v56: 16 slots in two banks of 8 (A: 01–08, B: 09–16); the bank only pages the pads.
   const { effective } = useMappings();
   const active = useEngine(s => s?.activeProgramSlot ?? 0);
   const currentName = useEngine(s => s?.programName ?? '');
@@ -78,10 +81,17 @@ export function ProgramPads() {
   const [pendingSlot, setPendingSlot] = useState<number | null>(null);
   const reload = useCallback(() => { api.programs().then(setPrograms).catch(() => {}); }, []);
   useEffect(reload, [reload]);
+  const banks = Math.ceil(PROGRAM_SLOTS / PROGRAM_BANK_SIZE);
+  const [bank, setBank] = useState(() => Math.floor(active / PROGRAM_BANK_SIZE));
+  // A program recalled from MIDI / a footswitch shows its own bank.
+  useEffect(() => { setBank(Math.floor(active / PROGRAM_BANK_SIZE)); }, [active]);
+  const isEmpty = (i: number) => !programs[i] || Boolean(programs[i].empty);
+  const label = (i: number) => (isEmpty(i) ? 'VACÍO' : programs[i]?.name || `Program ${i + 1}`);
 
   const press = async (slot: number) => {
     if (storeMode) { setStoreSlot(slot); setStoreName(currentName); return; }
     if (pendingSlot !== null) return;
+    if (programs.length && isEmpty(slot)) { notify(`Program ${slot + 1} está vacío: usa STORE para guardar ahí la configuración actual`, 'info'); return; }
     setPendingSlot(slot);
     try { await runAction(() => api.recallProgram(slot), `Program ${slot + 1}`, true); }
     finally { setPendingSlot(null); }
@@ -99,23 +109,30 @@ export function ProgramPads() {
   const init = () => runAction(() => api.initProgram(), 'Edit buffer inicializado (no se ha guardado)', true);
 
   return (
-    <Panel title="PROGRAM MEMORY · 8 SLOTS" variant="chassis" className="programs" actions={<>
+    <Panel title="PROGRAM MEMORY · 16 SLOTS" variant="chassis" className="programs" actions={<>
+      <span className="programs__banks" role="group" aria-label="Banco de programas">
+        {Array.from({ length: banks }, (_, b) => (
+          <Btn key={b} small active={bank === b} onClick={() => setBank(b)}
+            title={`Banco ${String.fromCharCode(65 + b)}: programas ${String(b * PROGRAM_BANK_SIZE + 1).padStart(2, '0')}–${String((b + 1) * PROGRAM_BANK_SIZE).padStart(2, '0')}`}>
+            {String.fromCharCode(65 + b)}</Btn>
+        ))}
+      </span>
       <Btn small onClick={init} title="Reinicia el buffer de edición; no sobrescribe ningún programa">INIT</Btn>
       <Btn small variant="primary" active={storeMode} onClick={() => setStoreMode(v => !v)}
         title="Activa STORE y pulsa el pad de destino">{storeMode ? 'ELIGE PAD…' : 'STORE'}</Btn>
     </>}>
-      <div className="programs__meta"><span>PROGRAM BANK <b>01 — 08</b></span><span>{storeMode ? 'SELECT DESTINATION' : 'RECALL / STORE'}</span></div>
-      <div className={`pads${storeMode ? ' is-storing' : ''}`} role="group" aria-label="Ocho programas en dos filas de cuatro">
-        {Array.from({ length: PROGRAM_SLOTS }, (_, i) => (
+      <div className="programs__meta"><span>PROGRAM BANK {String.fromCharCode(65 + bank)} <b>{String(bank * PROGRAM_BANK_SIZE + 1).padStart(2, '0')} — {String((bank + 1) * PROGRAM_BANK_SIZE).padStart(2, '0')}</b></span><span>{storeMode ? 'SELECT DESTINATION' : 'RECALL / STORE'}</span></div>
+      <div className={`pads${storeMode ? ' is-storing' : ''}`} role="group" aria-label={`Banco ${String.fromCharCode(65 + bank)}: ocho programas en dos filas de cuatro`}>
+        {Array.from({ length: PROGRAM_BANK_SIZE }, (_, k) => bank * PROGRAM_BANK_SIZE + k).map(i => (
           <div key={i} className="pad-cell">
-            <button type="button" className={`pad${i === active ? ' is-active' : ''}${pendingSlot === i ? ' is-loading' : ''}`}
+            <button type="button" className={`pad${i === active ? ' is-active' : ''}${pendingSlot === i ? ' is-loading' : ''}${isEmpty(i) && programs.length ? ' is-empty' : ''}`}
               onClick={() => void press(i)} disabled={pendingSlot !== null}
-              title={`${storeMode ? 'Guardar en' : 'Recuperar'} programa ${i + 1}: ${programs[i]?.name ?? `Program ${i + 1}`}`}
-              aria-label={`Programa ${i + 1}: ${programs[i]?.name ?? `Program ${i + 1}`}`}
+              title={`${storeMode ? 'Guardar en' : 'Recuperar'} programa ${i + 1}: ${label(i)}`}
+              aria-label={`Programa ${i + 1}: ${label(i)}`}
               aria-pressed={i === active && !storeMode} {...mapAttrsFor(effective, `programSlot${String(i + 1).padStart(2, '0')}`)}>
               {/* v41: number and name inside the key; the active program lights its LED and edge. */}
               <span className="pad__number">{String(i + 1).padStart(2, '0')}</span>
-              <span className="pad__name" aria-hidden="true"><span className="pad__text">{programs[i]?.name ?? `Program ${i + 1}`}</span></span>
+              <span className="pad__name" aria-hidden="true"><FitText className="pad__text" lines={2} min={0.7} text={label(i)} /></span>
               <span className={`led pad__led${i === active ? ' is-on' : ''}`} aria-hidden="true" />
             </button>
           </div>
@@ -126,7 +143,7 @@ export function ProgramPads() {
           <form className="form" onSubmit={e => { e.preventDefault(); void store(); }}>
             <label className="field"><span className="field__label">Nombre</span>
               <input className="input" maxLength={48} value={storeName} onChange={e => setStoreName(e.target.value)} autoFocus /></label>
-            <p className="hint">Se sobrescribe «{programs[storeSlot]?.name ?? `Program ${storeSlot + 1}`}».</p>
+            <p className="hint">{isEmpty(storeSlot) ? 'El slot está vacío.' : `Se sobrescribe «${label(storeSlot)}».`}</p>
             <Row><Btn onClick={() => setStoreSlot(null)}>CANCELAR</Btn><Btn variant="primary" type="submit">GUARDAR</Btn></Row>
           </form>
         </Modal>

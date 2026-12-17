@@ -112,8 +112,10 @@ export const KEYBOARD_TOUCH: readonly string[] = ['LIGHT', 'NORMAL', 'HEAVY'];
 
 export const PIANO_LAYER_COUNT = 5;
 export const SYNTH_LAYER_COUNT = 4;
-/** Global program bank: 8 slots shown as 2 rows × 4 pads (backend kProgramSlots). */
-export const PROGRAM_SLOTS = 8;
+/** v56 global program bank: 16 slots (backend kProgramSlots), shown as two banks (A, B) of
+ *  2 rows × 4 pads. All 16 are preloaded; a slot can be empty until the user stores into it. */
+export const PROGRAM_SLOTS = 16;
+export const PROGRAM_BANK_SIZE = 8;
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 /** MIDI note number → name (60 = C4). */

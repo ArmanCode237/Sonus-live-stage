@@ -1,0 +1,19 @@
+/* v58 — Barra superior: cada botón (PERFORM, PIANO, SYNTH, ORGAN) tiene su color.
+   MODERNO (aquí): icono y subrayado en su color, tenue si no está activo y encendido si lo está.
+   VINTAGE (styles/vintage/vintage-palette.css): teclas con lámpara de colores propios.
+   El color va en --nav-c de cada enlace. Solo presentación. Sin !important. */
+
+.console .instnav__link[data-section="perform"] { --nav-c: var(--led); }
+.console .instnav__link[data-section="piano"] { --nav-c: var(--amber); }
+.console .instnav__link[data-section="synth"] { --nav-c: var(--cyan); }
+.console .instnav__link[data-section="organ"] { --nav-c: #c08cff; }
+.console .instnav__link[data-section] { --accent: var(--nav-c); }
+
+.console .instnav__link .instnav__link-icon { color: color-mix(in srgb, var(--nav-c) 80%, var(--on-chassis-soft)); opacity: .85; }
+.console .instnav__link::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: 3px; height: 2px; border-radius: 1px;
+  background: color-mix(in srgb, var(--nav-c) 38%, transparent); box-shadow: none;
+}
+.console .instnav__link:hover .instnav__link-icon { color: var(--nav-c); opacity: 1; }
+.console .instnav__link.is-active .instnav__link-icon { color: var(--nav-c); }
+.console .instnav__link.is-active::after { background: var(--nav-c); box-shadow: 0 0 6px color-mix(in srgb, var(--nav-c) 70%, transparent); }

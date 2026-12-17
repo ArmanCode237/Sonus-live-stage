@@ -1,0 +1,163 @@
+/* v57/v58 — ESTILO DE INTERFAZ: VINTAGE · paleta propia.
+   Teclas, lámparas, LEDs, subrayados, selecciones y números de programa: VERDE en STAGE y ÁMBAR en
+   STUDIO DARK (nunca azul). Fondos y ambientación siguen al tema: STAGE rojo, STUDIO DARK azul pizarra.
+   Todo depende de los atributos <html data-ui-PARTE="vintage">: con MODERNO no cambia nada.
+   TRANSPOSE / OCTAVE SHIFT conservan su diseño moderno: sus variables se restauran con los valores del
+   tema guardados en :root (--vt-keep-*), antes de que vintage los cambie dentro de .console.
+   Solo presentación; se carga la última. Sin !important. */
+
+/* Valores del tema guardados en :root (aquí todavía no están cambiados por vintage). */
+:root {
+  --vt-keep-led: var(--led);
+  --vt-keep-led-off: var(--led-off);
+  --vt-keep-accent: var(--accent-ui);
+  --vt-keep-accent-soft: var(--accent-soft-ui);
+  --vt-keep-deep: var(--studio-deep);
+  --vt-keep-raised: var(--studio-raised);
+  --vt-keep-line: var(--studio-line);
+  --vt-keep-label: var(--label);
+  --vt-keep-muted: var(--muted);
+}
+
+/* ───────────── BOTONES · LEDS: acentos ámbar en lugar de azul (STUDIO DARK) ───────────── */
+:root[data-theme="studio"][data-ui-buttons="vintage"] .console {
+  --led: #ffb54a;
+  --led-off: #3b2c1b;
+  --led-glow: 0 0 8px rgba(255, 181, 74, .6);
+  --accent-ui: #ffb54a;
+  --accent-soft-ui: #ffd9a0;
+  --accent-rgb: 255 181 74;
+  --ctl-accent: #ffb54a;
+  --accent-soft: #ffd9a0;
+  --red: #b8651f;
+  --red-hi: #ffb54a;
+  --select-bg: #2a1f14;
+  --select-bg-hi: #4a3318;
+  --select-edge: #e0a04e;
+  --studio-accent: #ffc27a;
+  --studio-filter: #e9c48c;
+}
+
+/* ───────────── BOTONES · LEDS: acentos VERDES en STAGE (v58) ───────────── */
+:root:not([data-theme="studio"])[data-ui-buttons="vintage"] .console {
+  --led: #6fe05a;
+  --led-off: #1c3a1a;
+  --led-glow: 0 0 8px rgba(111, 224, 90, .6);
+  --accent-ui: #7fe36a;
+  --accent-soft-ui: #c4f5b4;
+  --accent-rgb: 127 227 106;
+  --ctl-accent: #7fe36a;
+  --accent-soft: #c4f5b4;
+  --studio-accent: #9be88a;
+}
+
+/* Superficies de control (ambos temas): grafito cálido en lugar del gris azulado de los controles. */
+[data-ui-buttons="vintage"] .console {
+  --studio-deep: #141311; --studio-raised: #302d28; --studio-line: #45403a;
+  --ctl-bg: #141311; --ctl-raised: #302d28; --ctl-hover: #3a3630; --ctl-edge: #45403a; --ctl-edge-hi: #6b6357;
+  --ctl-track: #403b34; --ctl-led-off: #2c2822; --led-pill-off: #15130f;
+  --cyan: #e2c08a;          /* acento de sección FILTRO / SYNTH: arena en lugar de cian */
+  --section-accent: var(--cyan);
+  --focus-ring: var(--vt-lamp);
+}
+/* Interruptores con LED (encendido de capa, etc.): LED apagado oscuro, encendido = filamento. */
+[data-ui-buttons="vintage"] .console .led-switch::after { background: #15130f; box-shadow: inset 0 1px 1px #000c, 0 1px #ffffff0d; }
+[data-ui-buttons="vintage"] .console .led-switch.is-on::after { background: var(--vt-lamp-fil); box-shadow: inset 0 1px 1px #0006, 0 1px color-mix(in srgb, var(--vt-lamp-shine) 33%, transparent); }
+/* Etiqueta de capa (L1…L5): tecla de plástico; la capa seleccionada conserva el color del tema. */
+[data-ui-buttons="vintage"] .console .layer-row:not(.is-selected) .layer-row__tag {
+  border-color: #090a09; color: var(--vt-ink);
+  background: linear-gradient(#4a4b45 0%, #33342f 14%, #242521 52%, #2a2b27 90%, #151613 100%);
+  box-shadow: 0 1px 2px #000b, inset 0 1px 1px #d2c9b533;
+}
+
+/* El LED interno de una tecla encendida es un filamento oscuro, no un punto de color. */
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active .hwbtn__led,
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn).is-active .hwbtn__led.is-on {
+  background: var(--vt-lamp-fil); box-shadow: inset 0 1px 1px #0006, 0 1px color-mix(in srgb, var(--vt-lamp-shine) 33%, transparent);
+}
+[data-ui-buttons="vintage"] .console :is(.btn.hwbtn, .view--main .btn.hwbtn) .hwbtn__led.is-on {
+  background: var(--vt-lamp); box-shadow: 0 0 5px color-mix(in srgb, var(--vt-lamp) 60%, transparent);
+}
+
+/* Teclas de programa: número en el color de lámpara, tenue, barra inferior y foco sin azul. */
+[data-ui-buttons="vintage"] .console .view--main .pad .pad__number { color: color-mix(in srgb, var(--vt-lamp) 72%, #8f877a); }
+[data-ui-buttons="vintage"] .console .view--main .pads .pad::after { background: #ffffff0d; box-shadow: none; }
+[data-ui-buttons="vintage"] .console .view--main .pads .pad:hover:not(:disabled):not(.is-active) {
+  background: linear-gradient(#45463f 0%, #30312c 14%, #242521 52%, #2b2c27 90%, #161714 100%);
+}
+[data-ui-buttons="vintage"] .console .view--main .pads.is-storing .pad::after { background: var(--vt-lamp); box-shadow: 0 0 8px color-mix(in srgb, var(--vt-lamp) 70%, transparent); }
+[data-ui-buttons="vintage"] .console .view--main .pad:focus-visible { outline: 2px solid var(--vt-lamp); outline-offset: 1px; }
+
+/* Interruptores de módulo (PIANO / SYNTH / ORGAN): tecla de plástico que se enciende con la lámpara. */
+[data-ui-buttons="vintage"] .console .view--main .module-key {
+  border: 1px solid #090a09;
+  background: linear-gradient(#51524c 0%, #353631 12%, #252622 50%, #191a18 52%, #292a27 88%, #141513 100%);
+  box-shadow: 0 2px 2px #000b, 0 0 0 1px #68645a55, inset 0 1px 1px #d2c9b544, inset 0 -2px #060706;
+  color: var(--vt-ink); text-shadow: 0 1px #000;
+}
+[data-ui-buttons="vintage"] .console .view--main .module-key .module-key__led { background: #2a2620; box-shadow: inset 0 1px 1px #000c; }
+[data-ui-buttons="vintage"] .console .view--main .module-key .module-key__state { color: #a39a8a; }
+[data-ui-buttons="vintage"] .console .view--main .module-key.is-on {
+  color: var(--vt-lamp-ink); text-shadow: 0 1px #fff5; border-color: var(--vt-lamp-edge);
+  background: radial-gradient(ellipse at 50% 48%, var(--vt-lamp-hi) 0%, var(--vt-lamp) 38%, var(--vt-lamp-lo) 80%);
+  box-shadow: 0 0 0 1px var(--vt-lamp-edge), 0 0 10px var(--vt-lamp-glow), inset 0 0 4px var(--vt-lamp-core), inset 0 1px var(--vt-lamp-shine);
+}
+[data-ui-buttons="vintage"] .console .view--main .module-key.is-on .module-key__led { background: var(--vt-lamp-fil); box-shadow: inset 0 1px 1px #0006; }
+[data-ui-buttons="vintage"] .console .view--main .module-key.is-on .module-key__state { color: var(--vt-lamp-ink2); text-shadow: none; }
+
+/* ───────────── FONDOS ───────────── */
+/* STUDIO DARK conserva su azul pizarra en fondos y ambientación (chasis, paneles, franjas, barra de
+   estado). En STAGE, pozos y textos secundarios dejan el gris azulado por grafito. */
+:root:not([data-theme="studio"])[data-ui-surfaces="vintage"] .console { --studio-muted: #a8a092; --studio-ink: #ece4d4; }
+:root:not([data-theme="studio"])[data-ui-surfaces="vintage"] .console .view--synth-rack { --syn-well: #12110f; --syn-edge-hi: #6b6357; --syn-track: #403b34; }
+
+/* ───────────── TRANSPOSE / OCTAVE SHIFT: diseño moderno intacto ───────────── */
+:root[data-ui-buttons="vintage"] .console .stepper,
+:root[data-ui-surfaces="vintage"] .console .stepper {
+  --led: var(--vt-keep-led);
+  --led-off: var(--vt-keep-led-off);
+  --accent-ui: var(--vt-keep-accent);
+  --accent-soft-ui: var(--vt-keep-accent-soft);
+  --ctl-accent: var(--vt-keep-accent);
+  --accent-soft: var(--vt-keep-accent-soft);
+  --label: var(--vt-keep-label);
+  --muted: var(--vt-keep-muted);
+  --ctl-bg: var(--vt-keep-deep, #11161d);
+  --ctl-raised: var(--vt-keep-raised, #29333f);
+  --ctl-hover: #2f3b48;
+  --ctl-edge: var(--vt-keep-line, #3a4856);
+  --ctl-edge-hi: #637586;
+  --ctl-track: #3a4754;
+  --ctl-led-off: #46535f;
+}
+
+/* ───────────── BARRA SUPERIOR (v58): una lámpara de color por botón ───────────── */
+/* PERFORM = lámpara del tema (verde en STAGE, ámbar en STUDIO DARK), PIANO marfil, SYNTH la otra
+   lámpara (ámbar en STAGE, verde en STUDIO DARK), ORGAN rojo. */
+[data-ui-buttons="vintage"] .console .instnav__link[data-section="perform"] { --nav-c: var(--vt-lamp); }
+[data-ui-buttons="vintage"] .console .instnav__link[data-section="piano"] { --nav-c: #f3e6c4; }
+[data-ui-buttons="vintage"] .console .instnav__link[data-section="synth"] { --nav-c: #ffbd54; }
+:root[data-theme="studio"][data-ui-buttons="vintage"] .console .instnav__link[data-section="synth"] { --nav-c: #86e86a; }
+[data-ui-buttons="vintage"] .console .instnav__link[data-section="organ"] { --nav-c: #ff6448; }
+[data-ui-buttons="vintage"] .console .instnav__link {
+  margin: 1px; border: 1px solid #090a09; border-radius: 4px; color: var(--vt-ink); text-shadow: 0 1px #000;
+  background: linear-gradient(#4a4b45 0%, #33342f 12%, #242521 50%, #191a18 52%, #282925 88%, #141513 100%);
+  box-shadow: 0 2px 2px #000b, 0 0 0 1px #68645a44, inset 0 1px 1px #d2c9b540, inset 0 -2px #060706;
+}
+[data-ui-buttons="vintage"] .console .instnav__link .instnav__link-icon { color: var(--nav-c); opacity: .9; }
+[data-ui-buttons="vintage"] .console .instnav__link::after {
+  left: 12px; right: 12px; bottom: 4px; height: 3px; border-radius: 1px;
+  background: color-mix(in srgb, var(--nav-c) 30%, #111); box-shadow: inset 0 1px 1px #0008;
+}
+[data-ui-buttons="vintage"] .console .instnav__link:hover:not(.is-active) {
+  background: linear-gradient(#55564f 0%, #3c3d37 12%, #2b2c28 50%, #20211e 52%, #2f302b 88%, #181916 100%);
+}
+[data-ui-buttons="vintage"] .console .instnav__link.is-active {
+  color: color-mix(in srgb, var(--nav-c) 18%, #120d06); text-shadow: 0 1px #fff5;
+  border-color: color-mix(in srgb, var(--nav-c) 40%, #000);
+  background: radial-gradient(ellipse at 50% 48%, color-mix(in srgb, var(--nav-c) 30%, #fff) 0%, var(--nav-c) 40%, color-mix(in srgb, var(--nav-c) 55%, #000) 88%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--nav-c) 40%, #000), 0 0 10px color-mix(in srgb, var(--nav-c) 35%, transparent),
+    inset 0 0 4px color-mix(in srgb, var(--nav-c) 25%, #000), inset 0 1px color-mix(in srgb, var(--nav-c) 30%, #fff);
+}
+[data-ui-buttons="vintage"] .console .instnav__link.is-active .instnav__link-icon { color: inherit; filter: none; opacity: 1; }
+[data-ui-buttons="vintage"] .console .instnav__link.is-active::after { background: color-mix(in srgb, var(--nav-c) 35%, #000); box-shadow: inset 0 1px 1px #0006; }

@@ -1,0 +1,5 @@
+/* v56 — PERFORM · bancos A/B de programas y slots vacíos (ambos estilos de interfaz). */
+.console .programs__banks { display: inline-flex; gap: 3px; margin-right: 6px; }
+.console .programs__banks .btn { min-width: 26px; padding-inline: 6px; }
+.console .view--main .pad.is-empty .pad__name { opacity: .38; font-style: italic; }
+.console .view--main .pad.is-empty .pad__number { opacity: .6; }

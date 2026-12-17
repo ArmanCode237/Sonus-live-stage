@@ -36,6 +36,7 @@ if(STAGE_BUILD_PLUGIN)
     src/app/StageApp.cpp
     src/app/AudioBackend.cpp
     src/app/MidiInput.cpp
+    src/app/SplashScreen.cpp            # stub here (no STAGE_NATIVE_WINDOW)
     src/app/NativeWindow.cpp            # stub here (no STAGE_NATIVE_WINDOW): the editor is the window
     src/app/UserDataPaths.cpp
     src/app/ParamSerialization.cpp

@@ -11,8 +11,8 @@
    Solo presentación; se carga la última. Sin !important. */
 
 .console {
-  --ctl-accent: #3d9bff;
-  --accent-soft: #8cc4ff;
+  --ctl-accent: var(--accent-ui, #3d9bff);   /* v56: rojo en STAGE, azul en STUDIO DARK */
+  --accent-soft: var(--accent-soft-ui, #8cc4ff);
   --tile: #25282c;
   --tile-hi: #2d3035;
   --tile-edge: #15171a;

@@ -6,6 +6,10 @@
 // that was the FM-1's second-core split).
 #define D5_MAX_BLOCK 128
 #define D5_FX_LAG 0
+// v54: each tone owns as many slots as a synth layer may play (SYNTH_MAX_VOICES_PER_LAYER); the
+// layer's voice budget sets the polyphony (D50LayerEngine::setPolyphony).
+#define D5_UPPER_SLOTS 32
+#define D5_LOWER_SLOTS 32
 #include "d5_engine/d5_patch.h"
 #include "d5_engine/d5_patch_map.h"
 
@@ -417,6 +421,15 @@ void D50LayerEngine::setModWheel(float amount) {
     if (std::fabs(amount - m.wheel) < 1e-4f) return;
     m.wheel = amount;
     if (m.configured) m.patch.set_mod_wheel(amount);
+}
+
+void D50LayerEngine::setPolyphony(int notes) {
+    impl_->patch.set_polyphony(std::clamp(notes, 1, kMaxPolyphony));
+}
+
+int D50LayerEngine::voicesSounding() const {
+    const auto& m = *impl_;
+    return m.configured ? m.patch.voices_sounding() : 0;
 }
 
 void D50LayerEngine::allNotesOff() {

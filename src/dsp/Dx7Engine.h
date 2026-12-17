@@ -56,7 +56,11 @@ public:
     void setVoice(const Dx7Voice& voice);
     void noteOn(int slot, int midiNote, int velocity);
     void noteOff(int slot);
+    /** v59 LEGATO: the sounding note of a slot moves to another key without restarting its envelopes. */
+    void legato(int slot, int midiNote, int velocity);
     void kill(int slot);
+    /** v59: every slot silenced at once (layer switched off, engine changed). */
+    void killAll();
     bool playing(int slot) const;
     /** Pitch bend in semitones, mod wheel 0..1, fine tune in cents. */
     void setControllers(float bendSemis, float modWheel, float fineCents);

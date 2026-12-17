@@ -2,6 +2,7 @@
 // src/app/StageApp.{h,cpp}; HTTP routes are grouped in src/app/routes/.
 #include "app/StageApp.h"
 #include "app/LiveLog.h"
+#include "app/SplashScreen.h"
 #include "app/UserDataPaths.h"
 #include <filesystem>
 #include <fstream>
@@ -77,9 +78,20 @@ static void openConsoleIfAsked(int argc, char* argv[]) {
 #endif
 }
 
+// v54: the start-up window opens only where the app opens its own window (not --headless /
+// --browser, which have none).
+static bool opensNativeWindow(int argc, char* argv[]) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string a(argv[i]);
+        if (a == "--headless" || a == "--browser") return false;
+    }
+    return true;
+}
+
 int main(int argc, char* argv[]) {
     enterInstallDirectoryIfNeeded();
     openConsoleIfAsked(argc, argv);
+    if (opensNativeWindow(argc, argv)) splash::show();
     prepareForStage();
     live_log::install(stageUserDataDir() / "logs");
     // The file keeps the last completed step even if an external driver
@@ -94,6 +106,7 @@ int main(int argc, char* argv[]) {
     options.makeBackend = makeRtAudioBackend;      // v33: own audio / MIDI devices (RtAudio / RtMidi)
     StageApp app(argc, argv, std::move(options));
     const int code = app.run();
+    splash::close();                               // (already closed once the console showed)
 #if defined(_WIN32)
     SetThreadExecutionState(ES_CONTINUOUS);
 #endif

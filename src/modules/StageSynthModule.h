@@ -263,7 +263,17 @@ public:
     float performanceWheelGlobalAmpDb = 0.f;
     int voiceMode = 0;
     int voiceLimit = SYNTH_MAX_VOICES_PER_LAYER;
+    // v54 D-50: notes the patch may hold (the configured voices shared by the synth layers on; a steady
+    // number, not the per-block budget, so the engine's free list is not rebuilt on every block) and
+    // the voices it sounds now (the meter counts them instead of the one slot that stands for the patch).
+    int d50Polyphony = 16;
+    int d50Sounding = 0;
     std::vector<std::array<int,3>> heldKeys; // [raw,played,velocity] per layer
+    // v59: keys sounding on an engine that owns its voices (D-50, MT-32): [raw key, note sent to the
+    // engine]. Kept apart from heldKeys (the MONO / LEGATO note stack) and with the exact note the
+    // engine received, so the note-off always reaches it (octave / transpose changed meanwhile).
+    std::vector<std::array<int,2>> engineKeys;
+    int dx7EngineType = -1;               // v59: engine rendered last block (DX7 notes cut when it changes)
     bool glideEnabled = false;
     float glideSeconds = 0.0f;
     int glideMode = 1;
@@ -300,6 +310,9 @@ public:
     void reset();
     /** Fades every sounding voice out in 12 ms (all-notes-off without clicks). */
     void releaseAll();
+    /** v59: silences the voice engines that keep their own notes (DX7, D-50, MT-32) when the
+        layer's voices are cleared without a note-off (layer / synth switched off). Audio thread. */
+    void silenceEngines();
     void noteOn(int rawKey, int playedKey, int velocity);
     void noteOff(int rawKey, bool pedalDown);
     void setSustain(bool down);
@@ -370,6 +383,7 @@ public:
     // Set on the audio callback thread before processing MIDI events.
     // Four layers share a finite voice allocation with piano and organ.
     int voiceLimitPerLayer = SYNTH_MAX_VOICES_PER_LAYER;
+    int d50PolyphonyPerLayer = 16;              // v54: configured voices / synth layers on (1..32)
     float synthMacroCutoff = 1.0f;
     float synthWheelGlobalCutoff = 0.f;
     float synthWheelGlobalAmpDb = 0.f;
@@ -467,7 +481,14 @@ public:
     std::atomic<std::thread::id> renderThread_{};   // the thread that renders (audio callback)
     bool needsRender() const { return (synthEnabled && synthMasterVol > 0.001f) || masterSmooth_ > 1e-6f; }
     /** Voices currently allocated in all layers. */
-    int activeVoices() const { int n = 0; for (const auto& l : layers) for (const auto& v : l.voices) n += v.active ? 1 : 0; return n; }
+    int activeVoices() const {
+        int n = 0;
+        for (const auto& l : layers) {
+            if (l.d50Sounding > 0) { n += l.d50Sounding; continue; }   // v54: a D-50 layer counts its real voices
+            for (const auto& v : l.voices) n += v.active ? 1 : 0;
+        }
+        return n;
+    }
 
     void setLFO(int idx, const SynthLFO& lfo);
     void setEnvelope(int idx, const SynthEnvelope& env);

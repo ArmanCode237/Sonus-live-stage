@@ -1,0 +1,113 @@
+/* v55 — Pantallas unificadas.
+   Todas las pantallas del instrumento (LCD de programa/patch/banco, osciloscopio, filtro,
+   envolventes, LFO, EQ, tempo y el LCD del buscador) comparten un mismo panel: cristal oscuro
+   con matices verde oscuro, trazo verde claro con un brillo suave y una retícula de puntos.
+   Las líneas de las gráficas son vectoriales (no pixeladas).
+   v55.1: vuelve la pantalla oscura verde (la versión verde-amarillo clara se descartó).
+   Para otro color basta con cambiar las variables --lcd-*. */
+:root {
+  --lcd-back-hi: #0c302c;
+  --lcd-back: #0a2522;
+  --lcd-back-lo: #06171a;
+  --lcd-ink: #d4fbe9;
+  --lcd-ink-2: #80b9b1;
+  --lcd-ink-dim: #8fe6cd8c;
+  --lcd-ink-faint: #73c7b238;
+  --lcd-fill: #6cf0d61c;
+  --lcd-bezel: #050809;
+  --lcd-glow: #6cf0d666;
+  --lcd-shadow: drop-shadow(0 0 2px var(--lcd-glow));
+  --lcd-glass:
+    linear-gradient(125deg, #d0ffef0a, transparent 38%),
+    repeating-linear-gradient(0deg, transparent 0, transparent 2px, #0b222028 3px),
+    linear-gradient(135deg, var(--lcd-back-hi) 0%, var(--lcd-back) 54%, var(--lcd-back-lo) 100%);
+  --lcd-dots:
+    linear-gradient(to right, #00000030 1px, transparent 1px) 0 0 / 3px 3px,
+    linear-gradient(to bottom, #00000030 1px, transparent 1px) 0 0 / 3px 3px;
+}
+
+/* ── El cristal: mismo panel en todas las pantallas ── */
+:root .console .view :is(.lcd, .synth-screen, .synth-screen--wave, .eq-screen, .sb__lcd),
+:root .console .view .env-graph,
+:root .console .tempo__lcd,
+:root body .sb__lcd {
+  --oled: var(--lcd-ink);
+  --oled-dim: var(--lcd-ink-2);
+  --oled-text: var(--lcd-ink);
+  --oled-meta: var(--lcd-ink-2);
+  --oled-strong: var(--lcd-ink);
+  --oled-line: var(--lcd-ink-faint);
+  --oled-glow: none;
+  --stage: var(--lcd-ink);
+  --cat: var(--lcd-ink);
+  --eq-ink: #b9f5dd;
+  --eq-grid: rgba(115, 199, 178, .14);
+  --eq-dim: rgba(128, 185, 177, .6);
+  --eq-fill: rgba(108, 240, 214, .14);
+  --eq-handle: #d4fbe9;
+  color: var(--lcd-ink);
+  background: var(--lcd-dots), var(--lcd-glass);
+  border: 1px solid var(--lcd-bezel);
+  box-shadow:
+    inset 0 0 24px #000b,
+    inset 0 1px 0 #f4fff014,
+    0 0 0 2px #1b2026,
+    0 0 0 3px #3a434c;
+  text-shadow: none;
+}
+:root .console .view .lcd, :root body .sb__lcd { border-radius: 4px; }
+:root .console .view :is(.synth-screen, .eq-screen) { border-radius: 3px; }
+:root .console .view .env-graph { border-radius: 3px; }
+/* Retícula de puntos sobre el cristal oscuro. */
+:root .console .view .lcd::before { opacity: .17; background-size: 4px 4px; background-image: linear-gradient(to right, #0007 1px, transparent 1px), linear-gradient(to bottom, #0007 1px, transparent 1px); }
+:root .console .view .synth-screen--wave::before { opacity: .6; background: var(--lcd-dots); }
+
+/* ── Texto: verde claro con un brillo suave ── */
+:root .console .view .lcd :is(*, .pixel-text) { text-shadow: none; }
+:root .console .view .lcd .pixel-text { filter: var(--lcd-shadow); }
+:root .console .view .lcd :is(.patch-lcd__name, .mini-lcd__name, .sound-bank__name, .program-lcd__name),
+:root body .sb__lcd .sb__lcd-name { color: var(--lcd-ink); text-shadow: 0 0 4px var(--lcd-glow); }
+:root .console .view .lcd :is(.lcd__bar, .lcd__foot, .patch-lcd__top, .program-lcd__status),
+:root body .sb__lcd .sb__lcd-top { color: var(--lcd-ink-2); border-color: var(--lcd-ink-faint); }
+:root .console .view .lcd .lcd__foot b { color: var(--lcd-ink); }
+:root .console .view .lcd .oled-engine { background: var(--lcd-fill); border-left-color: var(--lcd-ink-dim); }
+:root .console .view .lcd .oled-engine__icon { stroke: var(--lcd-ink); }
+:root .console .view .lcd :is(.oled-engine__type, .oled-engine strong) { color: var(--lcd-ink); }
+:root .console .view .lcd .dirty-tag { color: var(--lcd-ink); border-color: var(--lcd-ink-dim); background: transparent; }
+:root body .sb__lcd .sb__lcd-cat::before { background: var(--lcd-ink); }
+
+/* ── Gráficas (osciloscopio, filtro, LFO): trazo vectorial verde ── */
+:root .console .view .synth-screen__bar { color: var(--lcd-ink-2); }
+:root .console .view .synth-screen__line,
+:root .console .view .synth-screen--wave .synth-screen__line { stroke: var(--lcd-ink); stroke-width: 1.9; filter: var(--lcd-shadow); }
+:root .console .view .synth-screen__fill { fill: var(--lcd-fill); }
+:root .console .view .synth-screen__ghost { stroke: var(--lcd-ink-dim); }
+:root .console .view .synth-screen__axis { stroke: var(--lcd-ink-faint); }
+:root .console .view .synth-screen__frame { stroke: var(--lcd-ink); }
+:root .console .view .synth-screen__bars { fill: var(--lcd-ink); filter: none; opacity: .8; }
+:root .console .view .synth-screen__message { color: var(--lcd-ink-2); }
+:root .console .view .synth-screen__views button { color: var(--lcd-ink-2); background: transparent; border: 1px solid var(--lcd-ink-faint); box-shadow: none; text-shadow: none; }
+:root .console .view .synth-screen__views button:is(.is-active, [aria-pressed="true"]) { color: var(--lcd-back-lo); background: var(--lcd-ink); border-color: var(--lcd-ink); }
+
+/* ── Envolventes ── */
+:root .console .view .env-graph__grid { stroke: var(--lcd-ink-faint); }
+:root .console .view .env-graph__mark { stroke: var(--lcd-ink-dim); }
+:root .console .view .env-graph__fill { fill: var(--lcd-fill); }
+:root .console .view .env-graph__line { stroke: var(--lcd-ink); stroke-width: 1.8; filter: var(--lcd-shadow); }
+:root .console .view .env-graph__node { stroke: var(--lcd-ink); }
+
+/* ── EQ (canvas: lee --eq-*) ── */
+:root .console .view .eq-screen__bar { color: var(--lcd-ink-2); }
+:root .console .view .eq-screen.is-bypassed { filter: saturate(.6) brightness(.86); }
+
+/* ── Tempo de la cabecera ── */
+:root .console .tempo__lcd :is(*, input) { color: var(--lcd-ink); text-shadow: none; }
+:root .console .tempo__lcd :is(small, span) { color: var(--lcd-ink-2); }
+
+/* Pantalla apagada (capa o módulo en OFF): atenuada. */
+:root .console .view .synth-screen.is-off { opacity: 1; filter: grayscale(.6) brightness(.6); }
+
+/* ── Nombres ajustables (ui/FitText.tsx): se reducen antes de recortarse ── */
+.fit-text { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fit-text--multi { display: -webkit-box; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: normal; word-break: normal; }
+:root .console .view--main .pad__text.fit-text--multi { overflow-wrap: normal; }

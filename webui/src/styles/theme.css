@@ -1,7 +1,7 @@
 /* Live Stage | single token system for all React views.
    Two palettes, same geometry. <html data-theme> is always set by store/theme.ts:
-     stage  (default) v51: deep-blue enamel chassis, graphite sections, black rubber, blue LEDs, white-on-black OLED
-            (until v50 the chassis, LEDs and selections were red; red now only means danger / clip)
+     stage  (default) red enamel chassis, graphite sections, black rubber, red LEDs (v51 made it blue;
+            v56 restores the red: STAGE is the red instrument, STUDIO DARK keeps the blue accent)
      studio Studio Dark: blue-grey console with the same controls
    Components never hard-code colours: they use the tokens below. */
 
@@ -27,19 +27,19 @@
   --ease: cubic-bezier(.2,.7,.2,1);
 }
 
-/* ---------- STAGE: blue chassis (default, v51) ---------- */
+/* ---------- STAGE: red chassis (default; v56 restores the red) ---------- */
 :root, :root[data-theme="stage"] {
   --bg: #0b0b0c;
-  --chassis: #1b4380;
-  --chassis-hi: #2556a0;
-  --chassis-lo: #12305e;
-  --chassis-edge: #0a1d3d;
-  --chassis-shadow: rgba(0,12,40,.5);
+  --chassis: #c0161f;
+  --chassis-hi: #d9262f;
+  --chassis-lo: #8e0f16;
+  --chassis-edge: #5a0a0e;
+  --chassis-shadow: rgba(60,0,0,.45);
   --console-bg: linear-gradient(180deg, rgba(255,255,255,.08), transparent 3px), linear-gradient(180deg, var(--chassis-hi) 0%, var(--chassis) 28%, var(--chassis-lo) 100%);
-  --head-bg: linear-gradient(180deg, #24539b, #1a427f);
-  --head-edge: #0d2550;
+  --head-bg: linear-gradient(180deg, #d5232c, #b3141c);
+  --head-edge: #7d0d13;
   --on-chassis: #ffffff;
-  --on-chassis-soft: #d4e3ff;
+  --on-chassis-soft: #ffd9d6;
   --nav-hover: rgba(0,0,0,.2);
   --chrome-box: rgba(0,0,0,.28);
 
@@ -51,7 +51,7 @@
   --panel: var(--section);
   --panel-hi: var(--section-hi);
   --panel-edge: #15171a;
-  --panel-shadow: 0 3px 10px rgba(0,12,40,.5);
+  --panel-shadow: 0 3px 10px rgba(60,0,0,.45);
   --line: #474d53;
   --line-hi: #646b72;
 
@@ -72,18 +72,21 @@
   --surface-2-hi: #34383d;
   --surface-2-edge: #0a0b0c;
   --surface-2-edge-hi: #5b6168;
-  --select-bg: #0f2a4d;        /* selected item / active pad (v51: blue) */
-  --select-bg-hi: #17406f;
-  --select-edge: #3d9bff;
+  --select-bg: #3d1214;        /* selected item / active pad */
+  --select-bg-hi: #5a1a1d;
+  --select-edge: #ff3b30;
   --focus-ring: #ffffff;
 
   --store: #ea4a2c;
-  /* v51: --red / --red-hi keep their names (selection fills, progress, piano zone bars) but are blue. */
-  --red: #1f6fd1;
-  --red-hi: #3d9bff;
-  --led: #3d9bff;
-  --led-off: #14263f;
-  --led-glow: 0 0 5px rgba(61,155,255,.9), 0 0 1px #fff8;
+  --red: #c0161f;
+  --red-hi: #ff3b30;
+  --led: #ff2a1f;
+  --led-off: #4a1a18;
+  --led-glow: 0 0 5px rgba(255,42,31,.9), 0 0 1px #fff8;
+  /* v56: theme accent for controls (arcs, tabs, readouts) and glows: red on STAGE, blue on STUDIO. */
+  --accent-ui: #ff3b30;
+  --accent-soft-ui: #ffb0a8;
+  --accent-rgb: 255 42 31;
   --green: #4cd964;
   --amber: #ffc21a;
   --cyan: #4fc3e8;
@@ -173,6 +176,9 @@
   --led: #4aa3ff;
   --led-off: #22354a;
   --led-glow: 0 0 8px rgba(74,163,255,.65);
+  --accent-ui: #3d9bff;
+  --accent-soft-ui: #8cc4ff;
+  --accent-rgb: 61 155 255;
   --green: #46cfa7;
   --amber: #e6b36d;
   --cyan: #5ad0da;
@@ -213,7 +219,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit}
 :focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-::selection{background:rgba(61,155,255,.35);color:#fff}
+::selection{background:rgb(var(--accent-rgb) / .35);color:#fff}
 ::-webkit-scrollbar{width:7px;height:7px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border:2px solid transparent;border-radius:10px;background-clip:padding-box}

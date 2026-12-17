@@ -195,6 +195,12 @@ double InstrumentPool::residentMB(){
     return total;
 }
 
+void InstrumentPool::pin(const std::shared_ptr<const PianoInstrument>& instrument){
+    if(!instrument)return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for(auto& [key,e]:entries_) if(e && e->instrument && e->instrument.get()==instrument.get()) e->pinned=true;
+}
+
 double InstrumentPool::trimUnused(uint64_t budgetMB){
     std::lock_guard<std::mutex> lock(mutex_);
     double total=0;

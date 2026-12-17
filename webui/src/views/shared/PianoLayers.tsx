@@ -11,6 +11,7 @@ import { runAction } from '../../store/notify';
 import { ParamKnob } from '../../ui/Knob';
 import { Btn, Lcd, Panel, ParamLed, ParamToggle, Select } from '../../ui/controls';
 import { PixelText } from '../../ui/PixelText';
+import { FitText } from '../../ui/FitText';
 import { HeadVolume } from './HeadVolume';
 import { PianoSoundBrowser } from '../../browser/ModuleBrowsers';
 
@@ -84,7 +85,7 @@ function SoundBank({ layer, onBrowse, pixelDisplay = false }: { layer: number; o
         options={groups.map(g => ({ value: g, label: g }))} onChange={setChosen} />
       <Lcd className="sound-bank__lcd">
         <div className="lcd__bar"><span>L{layer + 1}</span><span>{index >= 0 ? `${index + 1}/${inGroup.length}` : `—/${inGroup.length}`}</span></div>
-        <div className="sound-bank__name">{pixelDisplay ? <PixelText text={name || 'VACÍA'} /> : name || 'VACÍA'}</div>
+        <div className="sound-bank__name">{pixelDisplay ? <PixelText text={name || 'VACÍA'} /> : <FitText text={name || 'VACÍA'} />}</div>
       </Lcd>
       <div className="sound-bank__nav">
         <Btn small onClick={() => step(-1)} aria-label="Instrumento anterior" disabled={!inGroup.length}>◀</Btn>

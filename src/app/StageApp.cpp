@@ -2,6 +2,7 @@
 #include "dsp/Mt32Engine.h"
 #include "dsp/D50Engine.h"
 #include "app/StageApp.h"
+#include "app/SplashScreen.h"
 #include <random>
 #include <algorithm>
 #include <functional>
@@ -14,6 +15,7 @@
 #include <thread>
 
 void bootStep(const char* msg) {
+    splash::status(msg);                           // v54: the start-up window shows each step
     std::cerr << "[BOOT] " << msg << std::endl;
     std::ofstream trace("startup_trace.log", std::ios::app);
     if(trace) trace << msg << std::endl;
@@ -150,27 +152,45 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
         }
     }
 
-    // v30: the bank has 8 global programs (2 rows × 4). Older 16-slot banks are
-    // copied once, untouched, to programs_16slots_backup.json before trimming.
+    // v56: the bank has 16 global programs. A larger bank is copied once, untouched, to
+    // programs_<N>slots_backup.json before trimming.
     if (userPrograms.is_array() && userPrograms.size() > static_cast<size_t>(kProgramSlots)) {
-        const fs::path backup = fs::path(programsFilePath).parent_path() / "programs_16slots_backup.json";
+        const fs::path backup = fs::path(programsFilePath).parent_path() /
+            ("programs_" + std::to_string(userPrograms.size()) + "slots_backup.json");
         std::error_code ec;
         if (!fs::exists(backup, ec) && !saveJsonAtomic(backup, userPrograms))
-            std::cerr << "[PROGRAMS] No se pudo crear la copia de los 16 slots; se conserva el archivo sin recortar\n";
+            std::cerr << "[PROGRAMS] No se pudo crear la copia del banco; se conserva el archivo sin recortar\n";
         else {
             json trimmed = json::array();
             for (int i = 0; i < kProgramSlots; ++i) trimmed.push_back(userPrograms[i]);
             userPrograms = std::move(trimmed);
             if (!saveJsonAtomic(programsFilePath, userPrograms))
-                std::cerr << "[PROGRAMS] No se pudo guardar el banco de 8 programas\n";
+                std::cerr << "[PROGRAMS] No se pudo guardar el banco de programas\n";
         }
     }
 
-    if (!userPrograms.is_array() || userPrograms.size() < static_cast<size_t>(kProgramSlots)) {
+    if (userPrograms.is_array() && !userPrograms.empty() && userPrograms.size() < static_cast<size_t>(kProgramSlots)) {
+        // v56: a smaller bank (the 8-slot bank of v30–v55) keeps every program as it is; the new
+        // slots are added EMPTY. The original file is copied once first.
+        const size_t before = userPrograms.size();
+        const fs::path backup = fs::path(programsFilePath).parent_path() /
+            ("programs_" + std::to_string(before) + "slots_backup.json");
+        std::error_code ec;
+        if (!fs::exists(backup, ec) && !saveJsonAtomic(backup, userPrograms))
+            std::cerr << "[PROGRAMS] No se pudo crear la copia del banco de " << before << " slots\n";
+        for (int i = int(before); i < kProgramSlots; ++i) userPrograms.push_back(emptyProgramSlot(i));
+        if (!saveJsonAtomic(programsFilePath, userPrograms))
+            std::cerr << "[PROGRAMS] No se pudo guardar el banco de " << kProgramSlots << " programas\n";
+        else std::cout << "[PROGRAMS] Banco ampliado de " << before << " a " << kProgramSlots << " slots (nuevos vacios)\n";
+    }
+
+    if (!userPrograms.is_array() || userPrograms.empty()) {
+        // First run: slots 1–8 start with the loaded instrument (as before), 9–16 empty.
         userPrograms = json::array();
         auto inst = engine.getInstrument();
         std::string normPath = inst ? resolveSavedSamplePath(fs::path(inst->sourcePath)).generic_string() : "";
         for (int i = 0; i < kProgramSlots; ++i) {
+            if (i >= 8) { userPrograms.push_back(emptyProgramSlot(i)); continue; }
             userPrograms.push_back({
                 {"slot", i + 1}, {"name", inst ? inst->name : ("Program " + std::to_string(i + 1))},
                 {"sourcePath", normPath},
@@ -186,12 +206,12 @@ StageApp::StageApp(int argc, char* argv[], StageAppOptions options) : options_(s
     currentProgramName = userPrograms[0].value("name", std::string("Program 1"));
     validateSetlist();   // v32.4: warn now, not when the pad is pressed on stage
 
-    // Warm all piano layers referenced by setlist slots 2..8. This worker only
-    // calls the control-thread InstrumentPool; it never runs in RtAudio.
+    // Warm all piano layers referenced by setlist slots 2..16 (v56: all 16 programs). This worker
+    // only calls the control-thread InstrumentPool; it never runs in RtAudio. Empty slots are skipped.
     std::vector<std::pair<std::string,int>> setlistPaths;
-    for(size_t slot=1;slot<std::min<size_t>(8,userPrograms.size());++slot){
+    for(size_t slot=1;slot<std::min<size_t>(kProgramSlots,userPrograms.size());++slot){
         const auto& program=userPrograms[slot];
-        if(!program.is_object())continue;
+        if(isEmptyProgram(program))continue;
         const auto appendPath=[&](const std::string& saved,const std::string& filename,int sf2Preset){
             const fs::path resolved=resolveProgramSample(saved,filename);
             if(!resolved.empty())setlistPaths.emplace_back(resolved.generic_string(),sf2Preset);
@@ -327,11 +347,16 @@ bool StageApp::startServices(const std::string& bindAddress, int port) {
     programWorker_=std::thread([this]{
         while(servicesRunning_.load(std::memory_order_acquire)){
             int requested=requestedMidiProgram.exchange(-1,std::memory_order_acq_rel);
-            // v32.4 MIDI Program Change: program n -> slot n mod 8 (channel filter: MidiInput.cpp).
+            // v32.4 MIDI Program Change: program n -> slot n mod 16 (channel filter: MidiInput.cpp).
             const int pc=engine.takeProgramChange();
             if(pc>=0)requested=pc%kProgramSlots;
             if(requested>=0 && requested<kProgramSlots){
                 std::lock_guard<std::mutex> lock(dataMutex);
+                if(requested>=int(userPrograms.size()) || isEmptyProgram(userPrograms[requested])){
+                    // v56: an empty slot keeps the current sound (nothing to recall).
+                    std::cout<<"[PROGRAM] "<<(pc>=0?"Program Change ":"Pad ")<<(requested+1)<<": slot vacio, se mantiene el sonido\n";
+                    continue;
+                }
                 activeProgramSlot=requested;
                 const auto& prog=userPrograms[requested];
                 currentProgramName=prog.value("name",std::string("Program"));
@@ -398,6 +423,7 @@ int StageApp::run() {
     if(!listening){
         listenOk_=false;
 #if defined(_WIN32)
+        splash::close();
         if(uiMode==UiMode::Window)
             MessageBoxW(nullptr,L"No se pudo abrir el puerto 8080.\n\nProbablemente Sonus Live Stage ya está abierto en este equipo.",
                         L"Sonus Live Stage",MB_OK|MB_ICONWARNING);
@@ -405,7 +431,9 @@ int StageApp::run() {
     }else if(uiMode==UiMode::Window){
         std::string error;
         bootStep("Abriendo la ventana de Sonus Live Stage");
-        if(runNativeWindow(consoleUrl(),windowState,error)){
+        const bool windowRan=runNativeWindow(consoleUrl(),windowState,error);
+        splash::close();                           // normally closed already, when the console painted
+        if(windowRan){
             std::cout<<"[GUI] Ventana cerrada: deteniendo el servidor\n";
             saveSystemSettings();                       // window size / position / full screen
             httpStopping_=true;
@@ -422,6 +450,7 @@ int StageApp::run() {
         }
         if(serverThread_.joinable())serverThread_.join();
     }else{
+        splash::close();
         std::cout<<"[GUI] Sonus Live Stage: http://localhost:8080\n";
 #if defined(_WIN32)
         if(uiMode==UiMode::Browser)std::system("start http://localhost:8080");
@@ -450,6 +479,7 @@ json StageApp::captureState() {
 std::string StageApp::programSlotName(int slot) {
     std::lock_guard<std::mutex> lock(dataMutex);
     if(slot<0 || slot>=kProgramSlots || !userPrograms.is_array() || slot>=int(userPrograms.size())) return "Program "+std::to_string(slot+1);
+    if(isEmptyProgram(userPrograms[slot])) return std::to_string(slot+1)+" (vacio)";
     return userPrograms[slot].value("name",std::string("Program ")+std::to_string(slot+1));
 }
 

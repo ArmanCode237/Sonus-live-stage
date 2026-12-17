@@ -1,5 +1,55 @@
 # CHANGELOG UI
 
+## v59 — DX7 y D-50: notas colgadas o mudas; editores con recuadros grises
+
+- **D-50 · notas mudas:** cuando se acababan las voces de la capa (por ejemplo, con el pedal pisado: todas las teclas seguían ocupando su voz), el motor descartaba la nota nueva, como el D-50 original. Ahora la nota nueva toma la voz de la nota más antigua (primero una cuya tecla sigue abajo pero ya no suena). Cambio local en `third_party/picofaced5/include/d5_engine/d5_patch.h` (`Tone::note_on`, `steal_slot`).
+- **D-50 · notas colgadas:**
+  - en DUAL / SPLIT, la parte Lower se retrasa 4 ms con una cola de 32 eventos. Un acorde rápido (pulsado y soltado dentro del mismo bloque) o soltar el pedal con muchas notas la desbordaba, y un note-off podía ejecutarse antes que su note-on (nota Lower colgada). La cola ahora tiene 512 eventos;
+  - con el modo de voz **MONO / LEGATO** del synth, la pila de notas MONO y la lista de teclas del D-50 eran la misma, y el note-off no llegaba al motor. El D-50 (y el MT-32) usan ahora su propia lista y tocan con sus propios key modes;
+  - el note-off se manda con la misma nota que recibió el note-on, aunque OCTAVE / SEMI / transposición hayan cambiado mientras la tecla estaba abajo.
+- **DX7:**
+  - en **MONO / LEGATO**, msfa seguía tocando la primera tecla (la voz se reutilizaba sin avisar al motor). Ahora MONO reinicia la nota con la tecla nueva y LEGATO la mueve sin reiniciar sus envolventes (`Dx7LayerEngine::legato`; msfa no se modificó);
+  - una capa que se apaga, el synth que se apaga o un cambio de motor (DX7 → otro → DX7) ya no dejan teclas abajo dentro de msfa (podían volver a sonar sin nada que las soltara).
+- **Prueba nueva** `tests/v59_engine_notes.cpp` (`LiveStageEngineNotesCheck`): capa apagada con teclas abajo, cambio de motor, MONO / LEGATO, pedal con más notas que la polifonía, acordes DUAL rápidos y octava cambiada con una tecla abajo. Con una carpeta como argumento recorre todos los cartuchos DX7: las 1120 voces de fábrica suenan y se apagan.
+- **Editores FM · DX7 y D-50** (`styles/fm-la-editors-v59.css`): los recuadros de operador (OP 1–6, PITCH EG, LFO, datos de voz) y los bloques del D-50 (tono, LFO · EQ · CHORUS, WG, TVF, TVA) tienen fondo gris neutro. Los campos oscuros y los botones contrastan mejor.
+
+## v58 — VINTAGE verde en STAGE, azul de vuelta en STUDIO DARK y barra superior de colores
+
+- **VINTAGE · STAGE**: las teclas se encienden en **verde** (lámparas, LEDs, pads de programa, interruptores PIANO / SYNTH / ORGAN, acentos). Los colores de lámpara son tokens (`--vt-lamp`, `--vt-lamp-hi/lo/edge/glow/core/shine/ink/ink2/fil` en `vintage/vintage-base.css`): verde en STAGE, ámbar en STUDIO DARK. Chasis y franjas siguen rojos.
+- **VINTAGE · STUDIO DARK**: fondos y ambientación recuperan el azul pizarra (chasis, paneles, franjas de título, barra de estado, pozos del synth). Los botones siguen en ámbar y sin azul.
+- **Barra superior con un color por botón** (`styles/nav-colors-v58.css` + bloque final de `vintage/vintage-palette.css`), distinto según el estilo:
+  - MODERNO: icono y subrayado (tenues si el botón no está activo). PERFORM usa el LED del tema (rojo en STAGE, azul en STUDIO DARK), PIANO ámbar, SYNTH cian y ORGAN violeta.
+  - VINTAGE: teclas de plástico con lámpara propia. PERFORM usa la lámpara del tema (verde / ámbar), PIANO marfil, SYNTH la otra lámpara (ámbar / verde) y ORGAN rojo; el activo se enciende entero.
+- TRANSPOSE / OCTAVE SHIFT siguen con su diseño moderno.
+
+## v57 — VINTAGE con paleta propia (sin azules)
+
+- **CSS propio de VINTAGE** (`webui/src/styles/vintage/`): `vintage-base.css` (antes `vintage-v56.css`: forma de fondos, knobs, faders, botones, pantallas, medidores y teclado) y `vintage-palette.css` (nuevo: paleta). Las reglas de bancos A/B y slots vacíos, que valen para los dos estilos, pasan a `styles/programs-v56.css`.
+- **Sin matices azules en VINTAGE**: las teclas encendidas ya no muestran LED, brillo ni subrayado azul; el LED de una tecla encendida es un filamento oscuro. Pestañas, selección, foco, valores de los knobs, interruptores PIANO / SYNTH / ORGAN (ahora teclas de lámpara ámbar), etiquetas de capa L1–L5, chips de sección y barra de estado pasan a ámbar, arena o grafito cálido. En STUDIO DARK, chasis y paneles vintage pasan de azul pizarra a grafito cálido; STAGE conserva su rojo.
+- **Teclas de programa en VINTAGE**: número en ámbar tenue (antes azul), barra inferior neutra, foco ámbar; la tecla activa sigue siendo una lámpara ámbar.
+- **TRANSPOSE / OCTAVE SHIFT sin cambios en VINTAGE**: se quita su display de 7 segmentos (`views/shared/Master.tsx` vuelve al número normal) y conservan exactamente el diseño moderno en ambos temas.
+- MODERNO no cambia.
+
+## v56 — Estilo de interfaz intercambiable (VINTAGE) y STAGE vuelve a rojo
+
+- **ESTILO DE INTERFAZ** (SETTINGS › PANTALLA, `store/uiStyle.ts`, `views/settings/StylePanel.tsx`): aparte del tema de color. GENERAL MODERNO / VINTAGE y un interruptor por parte: FONDOS, KNOBS, FADERS, BOTONES · LEDS, PANTALLAS, MEDIDORES, TECLADO. Se guarda en el equipo (como el tema) y se aplica antes del primer pintado como `<html data-ui-PARTE>`.
+- **VINTAGE** (`styles/vintage-v56.css`, `assets/vintage/*.svg`), tomado de `improveRef/UI_design` y adaptado: grano en chasis y paneles, metal cepillado en la cabecera, tornillos, títulos de panel en franja; knob negro estriado con escala impresa y encoder metálico en los knobs grandes; tapa de fader metálica con escala; teclas de plástico que se iluminan en ámbar y LEDs de lámpara; números de 7 segmentos (`ui/SevenSeg.tsx`: programa, TRANSPOSE, OCTAVE), rejilla de barrido y selectores con texto de pantalla; medidores por segmentos; teclado marfil. No se copiaron fuentes, colores fijos ni el JS de la demo. Las drawbars no cambian.
+- **16 programas precargados** (`StageApp.h` `kProgramSlots = 16`, `StageApp.cpp`, `ProgramRoutes.cpp`, `views/shared/Programs.tsx`): PROGRAM MEMORY muestra dos bancos (A 01–08, B 09–16) en la misma cuadrícula de 2 × 4. Al arrancar, un banco de 8 se amplía a 16 sin tocar los 8 existentes (copia previa en `programs_8slots_backup.json`) y los slots 9–16 quedan **vacíos** (`{"empty": true}`). Un slot vacío no cambia el sonido al pulsarlo (pad, MIDI Program Change o mapeo `programSlot09–16`) y se llena con STORE. Los samples de los 16 programas se precargan en segundo plano y quedan fijos en RAM; un programa guardado después del arranque también fija sus capas. Importar acepta bancos de 16 y de 8.
+- **STAGE rojo otra vez** (`styles/theme.css`): chasis, selección y LEDs rojos como antes de v51. STUDIO DARK queda igual. Los acentos de controles ahora salen de `--accent-ui`, `--accent-soft-ui` y `--accent-rgb` (rojo en STAGE, azul en STUDIO DARK).
+
+## v55 — Pantallas unificadas, nombres sin recortar y limpieza de CSS
+
+- **Pantallas tipo LCD retroiluminado** (`styles/lcd-v55.css`): LCDs de PERFORM, piano, órgano, patch del synth, DX7, osciloscopio, filtro, envolventes, LFO, EQ, tempo y el LCD del buscador comparten un mismo panel (primero se probó verde-amarillo claro; en v55.1 se volvió a la pantalla oscura con matices verde oscuro y trazo verde claro con brillo suave), retícula de puntos y bisel. Las líneas de las gráficas siguen siendo vectoriales. La fuente de píxeles de PERFORM se mantiene.
+- **Nombres sin "…"** (`ui/FitText.tsx`): el nombre del patch del synth, el modelo del órgano, el banco del piano, los 8 pads de PROGRAM MEMORY y los nombres sin alfabeto de píxeles reducen su tamaño para caber; solo recortan si ni al tamaño mínimo caben.
+- **CSS sin uso eliminado**: todas las reglas `.view--synth-studio` y `studio-*` sin componente en `studio-redesign.css` (≈210 líneas).
+
+## v54 — Nuevo buscador, polifonía D-50, editores más grandes y pantalla de carga
+
+- **Buscador (`browser/SoundBrowser.tsx`, `browser/browser.css`) reestructurado**: cabecera con secciones, búsqueda (`/`), contador, orden y 3 vistas (lista / por categoría / tarjetas); barra rápida con origen, ★ favoritos, ⟲ recientes, filtros activos como chips y LIMPIAR; panel EXPLORAR con categorías en mosaico de color, cartuchos, colecciones, motor y etiquetas; tabla con columnas ordenables (#, NOMBRE, CATEGORÍA, ORIGEN; segundo clic invierte); inspector con LCD, favoritos, etiquetas, alcance y botón CARGAR fijo con ◀ ▶ para cargar anterior/siguiente; pie con EN USO y PRE-ESCUCHA.
+- **D-50: polifonía según las voces configuradas**. PicoFaceD5 acepta `D5_UPPER_SLOTS/D5_LOWER_SLOTS` (32 por capa en la app) y `Patch::set_polyphony`; el motor reparte el máximo de voces de AJUSTES entre las capas de synth activas (1–32 notas por parte). Antes WHOLE se limitaba a 16 notas. El medidor de voces cuenta las voces D-50 reales. Prueba: `d50_polyphony_v54`.
+- **Editores DX7 y D-50** escalan con la altura disponible (container query `srk-editor`, unidades `cqh`) y ocupan el espacio vacío sin desbordar de 1024×640 a 1920×1200.
+- **Pantalla de carga nativa** (`src/app/SplashScreen.*`): ventana propia con progreso de arranque; la ventana principal se crea invisible y solo se muestra cuando la UI ya está pintada y conectada (`__liveStageReady`, respaldo de 15 s). Desaparecen la ventana negra pequeña y la ventana grande vacía. Solo Windows con ventana nativa; `--headless`/`--browser` no la muestran.
+
 ## v53 — Drawbars estilizadas
 
 - ORGAN y PERFORM: ranura fina hundida (surco de 4 px; el área táctil mantiene su ancho), varilla cromada delgada y tapas tipo *tip* de órgano (redondeadas, brillo lateral y línea grabada) en marrón/blanco/negro.

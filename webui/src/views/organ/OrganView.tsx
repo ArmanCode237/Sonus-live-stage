@@ -10,6 +10,7 @@ import { ParamKnob } from '../../ui/Knob';
 import { Btn, Empty, Lcd, Panel, ParamSegmented, ParamToggle, Row } from '../../ui/controls';
 import { Drawbar } from '../shared/Drawbar';
 import { DirtyTag } from '../../ui/DirtyTag';
+import { FitText } from '../../ui/FitText';
 import { ModuleTabs } from '../shared/ModuleTabs';
 import { HeadVolume } from '../shared/HeadVolume';
 import { OrganSoundBrowser } from '../../browser/ModuleBrowsers';
@@ -38,7 +39,7 @@ function ModelPanel() {
       {browsing && <OrganSoundBrowser onClose={() => setBrowsing(false)} />}
       <Lcd className="patch-lcd">
         <div className="patch-lcd__top"><span>MODEL {String(Math.round(model) + 1).padStart(2, '0')} / {ORGAN_MODELS.length}</span></div>
-        <div className="patch-lcd__name">{ORGAN_MODELS[Math.round(model)] ?? '—'}</div>
+        <div className="patch-lcd__name"><FitText text={ORGAN_MODELS[Math.round(model)] ?? '—'} /></div>
       </Lcd>
       <ParamSegmented id="organModel" label="Modelo de órgano" options={ORGAN_MODELS} wrap />
       {factory.length > 0 && (

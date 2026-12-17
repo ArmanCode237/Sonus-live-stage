@@ -33,6 +33,9 @@ public:
      *  least recently used ones that nothing else holds (no layer, voice or cache writer)
      *  and that are not part of the setlist. Returns the MB released. Control thread only. */
     double trimUnused(uint64_t budgetMB);
+    /** v56: keep an already loaded instrument in RAM like the preloaded setlist (a program
+     *  STOREd after boot). No loading, no I/O: only marks the pool entry. Control thread only. */
+    void pin(const std::shared_ptr<const PianoInstrument>& instrument);
     /** MB of decoded samples currently held by the pool. */
     double residentMB();
 

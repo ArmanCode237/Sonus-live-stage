@@ -17,6 +17,7 @@ import {
 } from '../../store/synthFactory';
 import { Modal } from '../../ui/Modal';
 import { DirtyTag } from '../../ui/DirtyTag';
+import { FitText } from '../../ui/FitText';
 import { notify, runAction } from '../../store/notify';
 import { setWavetables, useWavetables } from '../../store/wavetables';
 import { ParamKnob } from '../../ui/Knob';
@@ -154,7 +155,7 @@ function PatchBar({ layer }: { layer: number }) {
         <div className="patch-lcd__top">{showUser
           ? <><span>{user.kind === 'USER' ? 'USER PRESET' : user.kind === 'INIT' ? 'PATCH NUEVO' : user.kind}</span><span><DirtyTag module={1} /> {user.kind === 'USER' ? 'USUARIO' : user.kind === 'INIT' ? 'SIN GUARDAR' : user.kind}</span></>
           : <><span>PATCH {String(presetId).padStart(3, '0')} / {total}</span><span><DirtyTag module={1} /> {edited ? '✎ USUARIO · ' : ''}{current?.category}</span></>}</div>
-        <div className="patch-lcd__name">{showUser ? user.name : displayName(current, overrides)}</div>
+        <div className="patch-lcd__name"><FitText text={showUser ? user.name : displayName(current, overrides)} /></div>
       </Lcd>
       <Btn small onClick={() => void step(1)} aria-label="Patch siguiente">▶</Btn>
       </div>

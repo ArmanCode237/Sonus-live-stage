@@ -262,6 +262,8 @@ void StageApp::registerProgramRoutes() {
         initializedEditBuffer = false;
 
         userPrograms[slotIdx] = captureProgramJson(slotIdx, instName);
+        // v56: the 16 programs stay in RAM; a program stored after boot pins its piano layers too.
+        for (int layer = 0; layer < PIANO_LAYER_COUNT; ++layer) instPool.pin(engine.getLayerInstrument(layer));
         if(!saveJsonAtomic(programsFilePath,userPrograms)){
             res.status=500;res.set_content(R"({"ok":false,"error":"Error al guardar programs.json"})","application/json");return;
         }
@@ -280,6 +282,13 @@ void StageApp::registerProgramRoutes() {
         std::lock_guard<std::mutex> lock(dataMutex);
         auto body = json::parse(req.body, nullptr, false);
         int slotIdx = std::clamp(body.value("slot", 0), 0, kProgramSlots - 1);
+        if (slotIdx >= int(userPrograms.size()) || isEmptyProgram(userPrograms[slotIdx])) {
+            // v56: nothing stored in this slot yet; the current sound stays.
+            res.set_content(json{{"ok", false}, {"empty", true}, {"slot", slotIdx},
+                                 {"error", "El slot " + std::to_string(slotIdx + 1) + " está vacío: usa STORE para guardar ahí la configuración actual"}}.dump(),
+                            "application/json");
+            return;
+        }
         activeProgramSlot = slotIdx;
         const auto& prog = userPrograms[slotIdx];
         currentProgramName = prog.value("name", "Program");
@@ -328,16 +337,20 @@ void StageApp::registerProgramRoutes() {
         std::lock_guard<std::mutex> lock(dataMutex);
         auto source = json::parse(req.body, nullptr, false);
         auto arr = source.is_object() ? source.value("programs",json()) : source;
-        bool valid=arr.is_array()&&(arr.size()==static_cast<size_t>(kProgramSlots)||arr.size()==16);
+        // v56: 16-slot banks, and 8-slot exports of v30–v55 (slots 9–16 stay empty).
+        bool valid=arr.is_array()&&(arr.size()==static_cast<size_t>(kProgramSlots)||arr.size()==8);
         if(valid)for(size_t i=0;i<arr.size();++i){
             const auto& item=arr[i];
+            if(item.is_object()&&item.value("empty",false))continue;
             if(!item.is_object()||!item.contains("params")||!item["params"].is_object()||
                !item.value("name",std::string{}).size()||item.value("name",std::string{}).size()>128){valid=false;break;}
         }
         if (valid) {
-            // Accepts 8-slot banks and legacy 16-slot exports (first 8 slots are used).
             userPrograms = json::array();
-            for(int i=0;i<kProgramSlots;++i){json slot=arr[i];slot["slot"]=i+1;userPrograms.push_back(std::move(slot));}
+            for(int i=0;i<kProgramSlots;++i){
+                if(i>=int(arr.size())||isEmptyProgram(arr[i])){userPrograms.push_back(emptyProgramSlot(i));continue;}
+                json slot=arr[i];slot["slot"]=i+1;userPrograms.push_back(std::move(slot));
+            }
             if(!saveJsonAtomic(programsFilePath,userPrograms)){
                 res.status=500;res.set_content(R"({"ok":false,"error":"No se pudo guardar programs.json"})","application/json");return;
             }

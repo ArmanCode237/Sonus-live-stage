@@ -245,7 +245,7 @@ function SoundsManager() {
   );
 }
 
-/** Backup of programs.json: export downloads the 8 slots, import replaces them. */
+/** Backup of programs.json: export downloads the 16 slots, import replaces them. */
 function ProgramsBackup() {
   const exportPrograms = async () => {
     const programs = await runAction(() => api.programs());
@@ -261,7 +261,7 @@ function ProgramsBackup() {
     if (!file) return;
     let data: unknown;
     try { data = JSON.parse(await file.text()); } catch { notify('El archivo no es JSON válido', 'error'); return; }
-    await runAction(() => api.importPrograms(data), 'Programas importados (8 slots reemplazados)');
+    await runAction(() => api.importPrograms(data), 'Programas importados (16 slots reemplazados)');
   };
   return (
     <Row wrap className="backup">
@@ -270,7 +270,7 @@ function ProgramsBackup() {
       <label className="btn btn--panel btn--sm">IMPORTAR JSON
         <input type="file" accept="application/json,.json" hidden onChange={e => { void importPrograms(e.target.files?.[0]); e.target.value = ''; }} />
       </label>
-      <span className="hint">Importar reemplaza los 8 slots (un archivo antiguo de 16 aporta sus 8 primeros).</span>
+      <span className="hint">Importar reemplaza los 16 slots (un archivo de 8 deja vacíos los slots 9–16).</span>
     </Row>
   );
 }

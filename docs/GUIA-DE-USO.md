@@ -161,9 +161,11 @@ Los cuatro volúmenes principales están siempre a la vista, a la derecha de la 
   - **TRANSPOSE** (±12 semitonos) y **OCTAVE SHIFT** (±2 octavas): pulsa **−** o **+**. La pantalla se ilumina en ámbar cuando no están en 0, para que veas de un vistazo que el teclado está desplazado;
   - **KB TOUCH**: pulsa la tecla para pasar por **LIGHT → NORMAL → HEAVY**. El LED encendido indica la respuesta activa (LIGHT suena fuerte con poca fuerza, HEAVY pide tocar más fuerte);
   - **SOFT REL**: apagado de notas más suave.
-- **PROGRAM MEMORY · 8 SLOTS:**
+- **PROGRAM MEMORY · 16 SLOTS:**
+  - 16 Programs en dos bancos: **A** (01–08) y **B** (09–16). Las teclas A / B de la cabecera del panel cambian los pads que se ven; los 16 están precargados, así que cambiar de Program es instantáneo en cualquier banco;
   - cada pad muestra el número y el nombre del Program; el activo se ilumina;
-  - pulsa un pad para recuperar ese Program;
+  - un pad **VACÍO** todavía no tiene nada guardado: al pulsarlo se mantiene el sonido actual. Guarda en él con **STORE**;
+  - pulsa un pad para recuperar ese Program (MIDI Program Change 1–16 y los mapeos programSlot01–16 también);
   - para guardar: **STORE** y después el pad de destino;
   - **INIT** reinicia el sonido actual sin borrar ningún Program.
 
@@ -395,6 +397,7 @@ En **LIBRARY → SOUNDS** gestionas todos los sonidos: **◆** marca el sonido p
   - **GUARDAR…** abre una fila con cartucho de usuario (o **NUEVO CARTUCHO…**), posición (11–88) y nombre (18 caracteres). El patch se escribe en `%LOCALAPPDATA%\Live Stage\roms\d50\<cartucho>\<cartucho>.syx`, un volcado SysEx del D-50 que otros editores y el propio D-50 pueden leer. Un cartucho nuevo empieza con 64 patches INIT;
   - los cartuchos del proyecto (tus originales en `roms/`) nunca se modifican;
   - el patch también se guarda dentro del preset del synth (**GUARDAR** de la barra) y de los Programs.
+- **Polifonía (v59):** el D-50 original descartaba la nota nueva cuando se le acababan las voces. Aquí la nota nueva toma la voz de la nota más antigua, así que con el pedal pisado y muchas notas, la última siempre suena. El número de notas por capa sale de las voces configuradas (SETTINGS) repartidas entre las capas de synth encendidas.
 - **D-50 EDIT** edita el patch: nombre, key mode, split, balance, volumen, reverb, salida, bender, shift / fine de Upper y Lower y portamento; por tono, estructura, P-ENV, LFO 1–3, EQ y chorus; por parcial, WG, TVF y TVA. Suena al instante.
 - **Interpretación (v47), como en el D-50:**
   - el pitch bend usa el **rango del patch** (BENDER, 0–12 semitonos), no el del synth;

@@ -56,6 +56,20 @@ export function KnobDefs() {
           <stop offset="0" stopColor="#ffffff" stopOpacity=".34" /><stop offset=".45" stopColor="#ffffff" stopOpacity=".07" />
           <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
         </radialGradient>
+        {/* v56 VINTAGE (SETTINGS › ESTILO DE INTERFAZ): ribbed black knob and metal encoder. */}
+        <linearGradient id="knob-v-rim" x1="0" y1="0" x2=".8" y2="1">
+          <stop offset="0" stopColor="#7a7b78" /><stop offset=".36" stopColor="#343633" /><stop offset="1" stopColor="#080909" />
+        </linearGradient>
+        <linearGradient id="knob-v-face" x1="0" y1="0" x2=".2" y2="1">
+          <stop offset="0" stopColor="#454745" /><stop offset=".48" stopColor="#252624" /><stop offset="1" stopColor="#111211" />
+        </linearGradient>
+        <radialGradient id="knob-v-shade">
+          <stop offset=".6" stopColor="#ffffff" stopOpacity="0" /><stop offset="1" stopColor="#000000" stopOpacity=".6" />
+        </radialGradient>
+        <linearGradient id="knob-v-metal" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#c5c0b5" /><stop offset=".25" stopColor="#6a6964" /><stop offset=".55" stopColor="#e1d9c7" />
+          <stop offset=".78" stopColor="#5d5d59" /><stop offset="1" stopColor="#aaa69b" />
+        </linearGradient>
       </defs>
     </svg>
   );

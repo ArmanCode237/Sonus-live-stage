@@ -137,6 +137,7 @@ link_libraries(stage_msfa mt32emu)
 add_executable(SonusLiveStage
     src/main.cpp
     src/app/NativeWindow.cpp
+    src/app/SplashScreen.cpp
     $<$<AND:$<BOOL:${STAGE_NATIVE_WINDOW}>,$<PLATFORM_ID:Darwin>>:src/app/NativeFileDialogMac.mm>
     src/app/StageApp.cpp
     src/app/AudioCallbacks.cpp
@@ -413,6 +414,17 @@ if(STAGE_BUILD_SAMPLE_TESTS)
   target_include_directories(LiveStageD50NativeCheck PRIVATE src src/core src/dsp)
   target_link_libraries(LiveStageD50NativeCheck PRIVATE nlohmann_json::nlohmann_json)
   add_test(NAME d50_native_v45 COMMAND LiveStageD50NativeCheck WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v54: the D-50 layer's polyphony follows the configured voices (no ROM needed).
+  add_executable(LiveStageD50PolyphonyCheck tests/v54_d50_polyphony.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageD50PolyphonyCheck PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageD50PolyphonyCheck PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME d50_polyphony_v54 COMMAND LiveStageD50PolyphonyCheck WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # v59: DX7 / D-50 notes never stay on (layer off, engine change, MONO / LEGATO, DUAL chords) and a
+  # note past the D-50 polyphony under the pedal takes the oldest one instead of being dropped.
+  add_executable(LiveStageEngineNotesCheck tests/v59_engine_notes.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
+  target_include_directories(LiveStageEngineNotesCheck PRIVATE src src/core src/dsp)
+  target_link_libraries(LiveStageEngineNotesCheck PRIVATE nlohmann_json::nlohmann_json)
+  add_test(NAME engine_notes_v59 COMMAND LiveStageEngineNotesCheck WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # v39: unison inside the oscillator (16 copies, DETUNE POWER, BLEND, STACK, FRAME SPREAD).
   add_executable(LiveStageUnisonV39Check tests/v39_unison.cpp src/app/VitalTable.cpp src/modules/StageSynthModule.cpp)
   target_include_directories(LiveStageUnisonV39Check PRIVATE src src/core src/dsp)
@@ -542,7 +554,7 @@ if(WIN32 AND STAGE_NATIVE_WINDOW)
   # A window application: no console behind the window (--console opens one for debugging).
   set_target_properties(SonusLiveStage PROPERTIES WIN32_EXECUTABLE ON)
   target_compile_definitions(SonusLiveStage PRIVATE STAGE_NATIVE_WINDOW=1)
-  target_link_libraries(SonusLiveStage PRIVATE webview::core_static)
+  target_link_libraries(SonusLiveStage PRIVATE webview::core_static dwmapi)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/SonusLiveStage.rc")
     target_sources(SonusLiveStage PRIVATE resources/SonusLiveStage.rc)   # icon (resource id 1)
   endif()

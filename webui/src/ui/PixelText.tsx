@@ -2,6 +2,7 @@
 // SVG paths are generated locally: no remote web font, font file, canvas updates,
 // or engine-side text conversion is required. Original names remain accessible.
 import { memo, useMemo } from 'react';
+import { FitText } from './FitText';
 
 const glyphs: Record<string, string> = {
   'A': '01110/10001/10001/11111/10001/10001/10001',
@@ -97,7 +98,7 @@ function pixelPath(value: string) {
 /** Text in the OLED's own pixel alphabet, with original Unicode text for assistive technology. */
 export const PixelText = memo(function PixelText({ text, className = '' }: { text: string; className?: string }) {
   const pixels = useMemo(() => pixelPath(text), [text]);
-  if (!pixels) return <span className={`pixel-text--fallback ${className}`} title={text}>{text}</span>;
+  if (!pixels) return <FitText className={`pixel-text--fallback ${className}`} text={text} />;
   return (
     <svg className={`pixel-text ${className}`} viewBox={`0 0 ${pixels.width} 7`}
       role="img" aria-label={text} preserveAspectRatio="xMinYMid meet"

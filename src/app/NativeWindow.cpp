@@ -1,4 +1,5 @@
 #include "app/NativeWindow.h"
+#include "app/SplashScreen.h"
 
 #if defined(_WIN32) && defined(STAGE_NATIVE_WINDOW)
 #include "webview/webview.h"
@@ -7,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <algorithm>
+#include <memory>
 
 namespace {
 WNDPROC g_previousProc = nullptr;
@@ -14,6 +16,60 @@ NativeWindowState* g_state = nullptr;
 bool g_fullscreen = false;
 WINDOWPLACEMENT g_beforeFullscreen{sizeof(WINDOWPLACEMENT)};
 LONG_PTR g_styleBeforeFullscreen = 0;
+
+// v54 start-up: the webview library creates its window and shows it at 640x480 inside its
+// constructor, before we can size it, and WebView2 paints the page only later: a small empty
+// window, then a large empty one, then the console. Now the window is created invisible (a
+// layered window with no alpha set is never drawn; tool-window: no taskbar button meanwhile)
+// and revealed, already placed, once the page reports its first paint (__liveStageReady) --
+// or after kRevealTimeoutMs whatever happens, so a page that fails still shows its window.
+constexpr UINT_PTR kRevealTimer = 0x5354;
+constexpr UINT kRevealTimeoutMs = 15000;
+bool g_revealed = false;
+HHOOK g_createHook = nullptr;
+
+// WH_CALLWNDPROC sees WM_CREATE once CreateWindow has set the styles (a CBT create hook runs
+// before that, and CreateWindow overwrites what it sets).
+LRESULT CALLBACK createHook(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION) {
+        const auto* msg = reinterpret_cast<const CWPSTRUCT*>(lp);
+        if (msg->message == WM_CREATE) {
+            wchar_t cls[32]{};
+            GetClassNameW(msg->hwnd, cls, 32);
+            if (lstrcmpW(cls, L"webview") == 0) {
+                const LONG_PTR ex = GetWindowLongPtrW(msg->hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(msg->hwnd, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW);
+            }
+        }
+    }
+    return CallNextHookEx(g_createHook, code, wp, lp);
+}
+
+struct CreateHookScope {
+    CreateHookScope() { g_createHook = SetWindowsHookExW(WH_CALLWNDPROC, createHook, nullptr, GetCurrentThreadId()); }
+    ~CreateHookScope() { if (g_createHook) UnhookWindowsHookEx(g_createHook); g_createHook = nullptr; }
+};
+
+void reveal(HWND hwnd) {
+    if (g_revealed) return;
+    g_revealed = true;
+    KillTimer(hwnd, kRevealTimer);
+    // Hidden while the styles change, so the taskbar picks up the app button.
+    ShowWindow(hwnd, SW_HIDE);
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex & ~(WS_EX_LAYERED | WS_EX_TOOLWINDOW)) | WS_EX_APPWINDOW);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    ShowWindow(hwnd, SW_SHOW);
+    // The caption grew back from tool-window height: a size change makes WebView2 take the new
+    // client bounds (WM_SIZE -> resize_webview); without it the page sat lower, a white band on top.
+    RECT r{};
+    GetWindowRect(hwnd, &r);
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    SetWindowPos(hwnd, nullptr, 0, 0, w, h + 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(hwnd, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetForegroundWindow(hwnd);
+    splash::close();                     // it fades out above the console's first frames
+}
 
 // Native Windows picker: returns a real, UTF-8 absolute path to the C++ host.
 // The dialog is opened from the WebView2 UI binding, not from the audio thread.
@@ -133,6 +189,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return TRUE;
     }
     if (msg == WM_SYSCOMMAND && (wp & 0xfff0) == SC_MAXIMIZE) return 0;
+    if (msg == WM_TIMER && wp == kRevealTimer) { reveal(hwnd); return 0; }
     return CallWindowProcW(g_previousProc, hwnd, msg, wp, lp);
 }
 } // namespace
@@ -141,7 +198,10 @@ bool nativeWindowAvailable() { return true; }
 
 bool runNativeWindow(const std::string& url, NativeWindowState& state, std::string& error) {
     try {
+        g_revealed = false;
+        std::unique_ptr<CreateHookScope> hook = std::make_unique<CreateHookScope>();
         webview::webview w(false, nullptr);
+        hook.reset();
         w.set_title("Sonus Live Stage");
         auto handle = w.window();
         if (!handle.ok()) { error = "WebView2: no window"; return false; }
@@ -221,6 +281,12 @@ bool runNativeWindow(const std::string& url, NativeWindowState& state, std::stri
             setFullscreen(hwnd, !g_fullscreen);
             return g_fullscreen ? "true" : "false";
         });
+        // v54: the console calls this after its first paint (webui/src/main.tsx): show the window.
+        w.bind("__liveStageReady", [hwnd](const std::string&) -> std::string {
+            reveal(hwnd);
+            return "true";
+        });
+        SetTimer(hwnd, kRevealTimer, kRevealTimeoutMs, nullptr);
         w.init("window.addEventListener('keydown',function(e){if(e.key==='F11'){e.preventDefault();"
                "window.__liveStageFullscreen&&window.__liveStageFullscreen();}},true);"
                "window.__liveStageNative=true;");

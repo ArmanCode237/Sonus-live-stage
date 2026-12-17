@@ -87,7 +87,7 @@ export interface EngineState {
   /** v32.4 meters (linear peak): modules piano/synth/organ, sources piano 0-4 · synth 5-8 · organ 9. */
   modulePeaks?: number[]; sourcePeaks?: number[];
   /** v32.4 live safety: DSP load (render time / buffer, avg and decaying peak), MIDI clock,
-   *  audio watchdog, session recovery and samples missing from the 8 programs. */
+   *  audio watchdog, session recovery and samples missing from the 16 programs. */
   dspLoad?: number; dspPeak?: number; maxRenderMicros?: number; midiDropped?: number;
   /** v40 PANIC telemetry: commands accepted by the app / all-notes-off passes run by the audio thread. */
   panic?: { requested: number; processed: number };
@@ -110,7 +110,7 @@ export interface EngineState {
   params: EngineParams;
 }
 
-export interface ProgramSlot { slot: number; name: string; soundRefs?: Json }
+export interface ProgramSlot { slot: number; name: string; soundRefs?: Json; /** v56: nothing stored yet */ empty?: boolean }
 
 export interface LibraryItem {
   name: string; path: string; ext: string; group: string; category: string;

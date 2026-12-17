@@ -238,7 +238,11 @@ private:
     bool webAllowed() const { return webAccess.load() || webAccessForced.load(); }
 
     // Global program bank size (2 rows × 4 pads).
-    static constexpr int kProgramSlots = 8;
+    // v56: 16 global programs (two banks of 8 in PERFORM), all preloaded. A slot may be empty
+    // ({"empty":true}, no params): recalling it does nothing until the user STOREs into it.
+    static constexpr int kProgramSlots = 16;
+    static json emptyProgramSlot(int slot) { return json{{"slot", slot + 1}, {"name", ""}, {"empty", true}}; }
+    static bool isEmptyProgram(const json& p) { return !p.is_object() || p.value("empty", false) || !p.contains("params"); }
 
     // Performance actions are queued on the MIDI callback, not on the audio thread.
     std::atomic<int> requestedMidiProgram{-1};

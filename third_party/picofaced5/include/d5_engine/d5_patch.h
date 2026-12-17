@@ -27,6 +27,16 @@
 #define D5_SKIP(bit) false
 #endif
 
+// Live Stage v54: the slots each tone owns. The D-50's own pool (16 upper, 8 lower) is the default;
+// a host that wants more notes defines larger pools before including this header and then calls
+// Patch::set_polyphony (0 keeps the D-50's key-mode split of 16 / 8 + 8).
+#ifndef D5_UPPER_SLOTS
+#define D5_UPPER_SLOTS 16
+#endif
+#ifndef D5_LOWER_SLOTS
+#define D5_LOWER_SLOTS 8
+#endif
+
 namespace d5 {
 
 struct ToneSpec {
@@ -103,12 +113,20 @@ public:
             // was ever lost and no finger is down, take the pool back.
             bool any_key = false;
             for (int i = 0; i < kVoices; ++i) any_key = any_key || key_[i];
-            if (any_key) return false;
-            refill_free_list();
+            if (!any_key) refill_free_list();
         }
-        const int slot = free_q_[q_head_];
-        q_head_ = (q_head_ + 1) % kVoices;
-        --q_count_;
+        int slot = -1;
+        if (q_count_ == 0) {
+            // Live Stage v59: the D-50 dropped a note past its pool; here the oldest note takes the
+            // new one instead (a sustain pedal keeps every key down, and new notes went silent).
+            slot = steal_slot();
+            if (slot < 0) return false;
+            key_[slot] = false;
+        } else {
+            slot = free_q_[q_head_];
+            q_head_ = (q_head_ + 1) % kVoices;
+            --q_count_;
+        }
         freed_[slot] = false;
         shedding_[slot] = false;
         // Sync roles per the note-transition handler (EPROM 0x28FC-0x2991):
@@ -365,6 +383,17 @@ public:
     }
 
 private:
+    // Live Stage v59: the slot a new note takes when the pool is empty -- the oldest note inside the
+    // limit (every slot there is under a key or the pedal, or the free list would not be empty).
+    int steal_slot() const {
+        int victim = -1;
+        for (int i = 0; i < limit_ && i < kVoices; ++i) {
+            if (freed_[i]) continue;
+            if (!active_[i]) return i;              // a key whose sound already ended
+            if (victim < 0 || age_[i] > age_[victim]) victim = i;
+        }
+        return victim;
+    }
     ToneSpec spec_{};
     float sr_ = 32000.0f;
     Lfo lfo_[3]{};                  // the tone's shared three (see configure)
@@ -499,13 +528,25 @@ public:
     }
     int voice_cap() const { return cap_; }
 
+    // Live Stage v54: notes each tone may hold (DUAL uses one upper + one lower slot per note, so it
+    // keeps the full count of notes too); 0: the D-50's own pool. Limited by D5_UPPER/LOWER_SLOTS.
+    // Like cap_voices, a smaller count only refuses new notes; what sounds is not cut.
+    void set_polyphony(int notes) {
+        const int n = notes < 0 ? 0 : notes;
+        if (n == poly_) return;
+        poly_ = n;
+        apply_limits();
+    }
+    int polyphony() const { return poly_; }
+
     // The sixteen-slot pool, cut the way the key mode cuts it: whole
     // gives all of them to the upper tone (the D-50's sixteen-note
     // polyphony), every other mode gives eight to each (its eight).
     void apply_limits() {
-        const int up = spec_.key_mode == KeyMode::kWhole ? 16 : 8;
+        const int up = poly_ > 0 ? poly_ : (spec_.key_mode == KeyMode::kWhole ? 16 : 8);
+        const int lo = poly_ > 0 ? poly_ : 8;
         upper_.set_voice_limit(up < cap_ ? up : cap_);
-        lower_.set_voice_limit(8 < cap_ ? 8 : cap_);
+        lower_.set_voice_limit(lo < cap_ ? lo : cap_);
     }
 
     void note_on(int note, float velocity) {
@@ -678,7 +719,7 @@ private:
         upper_.begin_block(n);
         lower_.begin_block(n);
         D5_MARK(7);
-        uint8_t all[24], mine[24], theirs[24];
+        uint8_t all[D5_UPPER_SLOTS + D5_LOWER_SLOTS], mine[D5_UPPER_SLOTS + D5_LOWER_SLOTS], theirs[D5_UPPER_SLOTS + D5_LOWER_SLOTS];
         int count = upper_.active_voices(all);
         const int lower_count = lower_.active_voices(all + count);
         for (int i = 0; i < lower_count; ++i) all[count + i] = static_cast<uint8_t>(0x80U | all[count + i]);
@@ -741,7 +782,8 @@ private:
     int lag_head_ = 0;
 #endif
     SplitJob job_{};
-    int cap_ = 16;                          // fm1-d50: cap_voices
+    int cap_ = D5_UPPER_SLOTS;              // fm1-d50: cap_voices (Live Stage v54: no cap = the whole pool)
+    int poly_ = 0;                          // Live Stage v54: set_polyphony (0: the D-50's pool)
     float acc_[4][Tone<16>::kMaxBlock]{};   // upper and lower sums: this core's, the other's
 
 public:
@@ -932,8 +974,8 @@ private:
     PatchSpec spec_{};
     // Sixteen slots on the upper tone, eight on the lower: the pool is the
     // D-50's own, and only the upper tone can ever be handed all of it.
-    Tone<16> upper_{};
-    Tone<8> lower_{};
+    Tone<D5_UPPER_SLOTS> upper_{};
+    Tone<D5_LOWER_SLOTS> lower_{};
     Reverb reverb_{};
     float sr_ = 32000.0f;
     int solo_note_[2] = {-1, -1}; // the solo modes' held note per tone (0 upper, 1 lower)
@@ -948,7 +990,8 @@ private:
     // note-offs for the lower tone queue here, in order, and fire from the
     // sample loop.
     static constexpr uint32_t kLowerLag = 128;
-    static constexpr int kPendingMax = 32;
+    static constexpr int kPendingMax = 512;   // Live Stage v59: was 32; a pedal release of many keys overflowed it and a
+                                              // note-off then ran before its own queued note-on (a stuck Lower note)
     struct PendingLower {
         uint32_t due;
         float velocity;

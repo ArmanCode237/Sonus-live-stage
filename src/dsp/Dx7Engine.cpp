@@ -240,6 +240,19 @@ void Dx7LayerEngine::noteOff(int slot) {
     if (d.active[slot] && d.down[slot]) { d.notes[slot].keyup(); d.down[slot] = false; }
 }
 
+void Dx7LayerEngine::legato(int slot, int midiNote, int velocity) {
+    if (slot < 0 || slot >= kVoices) return;
+    auto& d = *impl_;
+    if (!d.active[slot] || !d.down[slot]) { noteOn(slot, midiNote, velocity); return; }
+    d.notes[slot].update(d.voice.data(), std::clamp(midiNote, 0, 127), std::clamp(velocity, 1, 127), 1);
+    d.silentBlocks[slot] = 0;
+}
+
+void Dx7LayerEngine::killAll() {
+    impl_->active.fill(false);
+    impl_->down.fill(false);
+}
+
 void Dx7LayerEngine::kill(int slot) {
     if (slot < 0 || slot >= kVoices) return;
     impl_->active[slot] = false;
